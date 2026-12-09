@@ -269,7 +269,7 @@ public class MainActivity extends Activity {
                 if (!videoFolder.exists() && !videoFolder.mkdirs()) {
                     throw new Exception("تعذر إنشاء مجلد الفيديو المؤقت.");
                 }
-                String lastCandidateError = "لم يُرجع TikTok رابط فيديو صالحاً.";
+                String lastCandidateError = "لم يُرجع الموقع رابط فيديو صالحاً.";
                 boolean validVideoFound = false;
                 int candidateIndex = 0;
                 if (downloadedVideoPath != null && !downloadedVideoPath.isEmpty()) {
@@ -297,7 +297,7 @@ public class MainActivity extends Activity {
                         connection.setInstanceFollowRedirects(true);
                         connection.setRequestProperty("User-Agent",
                             "Mozilla/5.0 (Linux; Android 15; SM-G9910) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36");
-                        connection.setRequestProperty("Referer", "https://www.tiktok.com/");
+                        connection.setRequestProperty("Referer", inputLink.toLowerCase().contains("youtube") || inputLink.contains("youtu.be")\n                            ? "https://www.youtube.com/" : "https://www.tiktok.com/");
                         connection.setRequestProperty("Accept", "*/*");
                         connection.setRequestProperty("Accept-Encoding", "identity");
                         java.util.Iterator<String> headerNames = videoHeaders.keys();
@@ -377,7 +377,7 @@ public class MainActivity extends Activity {
                 }
                 if (!validVideoFound) {
                     videoDiagnostics.put("video_candidates_exhausted", true);
-                    throw new Exception("لم ينجح أي رابط فيديو بديل من TikTok: " + lastCandidateError);
+                    throw new Exception("لم ينجح أي رابط فيديو بديل: " + lastCandidateError);
                 }
                 }
 
