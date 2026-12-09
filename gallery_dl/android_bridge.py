@@ -795,3 +795,6 @@ def extract(url):
         )
     finally:
         sys.argv = old_argv
+
+    # Return the successful extraction result; without this, Python implicitly returns None.
+    return _result(urls=found, code=code, diagnostics=diagnostics)
