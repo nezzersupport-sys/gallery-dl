@@ -101,21 +101,21 @@ def _facebook_large_image_urls(urls, min_side=600):
         query = parse_qs(parsed.query)
         for key in ("width", "w", "maxwidth"):
             for raw in query.get(key, []):
-                match = re.search(r"\\d+", raw)
+                match = re.search(r"\d+", raw)
                 if match:
                     widths.append(int(match.group(0)))
         for key in ("height", "h", "maxheight"):
             for raw in query.get(key, []):
-                match = re.search(r"\\d+", raw)
+                match = re.search(r"\d+", raw)
                 if match:
                     heights.append(int(match.group(0)))
 
         # Facebook CDN rendition names: s720x720, p720x720,
         # c0.0.720.720a, and variants embedded in transformation strings.
-        for match in re.finditer(r"(?:^|[_-])(?:s|p)(\\d{2,5})x(\\d{2,5})(?=$|[_?&.])", value, re.I):
+        for match in re.finditer(r"(?:^|[_-])(?:s|p)(\d{2,5})x(\d{2,5})(?=$|[_?&.])", value, re.I):
             widths.append(int(match.group(1)))
             heights.append(int(match.group(2)))
-        for match in re.finditer(r"(?:^|[_-])c\\d+(?:\\.\\d+){1,3}\\.(\\d{2,5})\\.(\\d{2,5})", value, re.I):
+        for match in re.finditer(r"(?:^|[_-])c\d+(?:\.\d+){1,3}\.(\d{2,5})\.(\d{2,5})", value, re.I):
             widths.append(int(match.group(1)))
             heights.append(int(match.group(2)))
 
@@ -454,10 +454,11 @@ def extract(url):
                     and facebook_page_html):
                 fallback_images = _facebook_page_image_urls(facebook_page_html)
                 if fallback_images:
-                    diagnostics["extraction_method"] = "facebook_post_images_over_100kb"
+                    diagnostics["extraction_method"] = "facebook_post_images_dimension_filtered"
                     diagnostics["facebook_fallback_reason"] = "gallery-dl KeyError: fbid"
                     diagnostics["facebook_fallback_images"] = len(fallback_images)
                     diagnostics["facebook_images_before_filter"] = len(fallback_images)
+                    diagnostics["facebook_image_candidate_samples"] = fallback_images[:5]
                     fallback_images, filter_stats = _facebook_large_image_urls(fallback_images)
                     diagnostics["facebook_images_after_filter"] = len(fallback_images)
                     diagnostics["facebook_image_filter"] = "all_large_renditions_by_url_dimensions"
