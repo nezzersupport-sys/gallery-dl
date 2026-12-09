@@ -64,6 +64,7 @@ def extract(url):
         or host == "share.google"
         or host.endswith(".share.google")
     )
+    facebook_page_html = ""
     if should_resolve:
         try:
             from urllib.parse import urlsplit, urlunsplit
@@ -120,6 +121,8 @@ def extract(url):
                 from html import unescape
                 from urllib.parse import urljoin, urlparse
                 page = response.text[:500000]
+                if "facebook.com" in url.lower():
+                    facebook_page_html = page
                 match = re.search(r"<title[^>]*>(.*?)</title>", page, re.I | re.S)
                 if match:
                     diagnostics["page_title"] = re.sub(r"\s+", " ", match.group(1)).strip()[:180]
@@ -206,6 +209,49 @@ def extract(url):
         return _result(urls=found, code=code, diagnostics=diagnostics)
     except BaseException as exc:
         diagnostics["exception_type"] = type(exc).__name__
+
+        # gallery-dl currently assumes Facebook post images expose an fbid
+        # query parameter. Some public page/ad posts do not, so use the
+        # page's Open Graph image as a single-image fallback in that case.
+        if isinstance(exc, KeyError) and exc.args == ("fbid",) and facebook_page_html:
+            try:
+                from html.parser import HTMLParser
+                from html import unescape
+                from urllib.parse import urlparse
+
+                class _FacebookImageParser(HTMLParser):
+                    def __init__(self):
+                        super().__init__()
+                        self.images = []
+
+                    def handle_starttag(self, tag, attrs):
+                        if tag.lower() != "meta":
+                            return
+                        values = {key.lower(): value for key, value in attrs if key}
+                        key = (values.get("property") or values.get("name") or "").lower()
+                        if key in ("og:image", "og:image:url", "twitter:image"):
+                            value = unescape((values.get("content") or "").strip())
+                            if value and value not in self.images:
+                                self.images.append(value)
+
+                parser = _FacebookImageParser()
+                parser.feed(facebook_page_html)
+                for image_url in parser.images:
+                    parsed_image = urlparse(image_url)
+                    image_host = (parsed_image.hostname or "").lower()
+                    if (parsed_image.scheme in ("http", "https")
+                            and (image_host.endswith("fbcdn.net")
+                                 or image_host.endswith("fbsbx.com"))):
+                        diagnostics["extraction_method"] = "facebook_og_image_fallback"
+                        diagnostics["facebook_fallback_reason"] = "gallery-dl KeyError: fbid"
+                        diagnostics["facebook_fallback_images"] = len(parser.images)
+                        return _result(urls=[image_url], diagnostics=diagnostics)
+                diagnostics["facebook_fallback_error"] = "No Facebook CDN image found in Open Graph metadata"
+            except Exception as fallback_exc:
+                diagnostics["facebook_fallback_error"] = "{}: {}".format(
+                    type(fallback_exc).__name__, fallback_exc
+                )
+
         return _result(
             error="{}: {}".format(type(exc).__name__, exc),
             diagnostics=diagnostics,
