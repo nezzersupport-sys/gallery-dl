@@ -174,9 +174,10 @@ public class MainActivity extends Activity {
                         status.setText("لم يتم العثور على صور.\\n" + error + "\\n\\nتقرير التشخيص:\\n" + reportText);
                         return;
                     }
-                    lastReport = "";
-                    copyReportButton.setVisibility(View.GONE);
-                    status.setText("تم العثور على " + urls.size() + " صورة. اضغط على الصورة لإرسالها إلى Nezzer.");
+                    lastReport = reportText;
+                    copyReportButton.setText("نسخ تقرير التشخيص");
+                    copyReportButton.setVisibility(View.VISIBLE);
+                    status.setText("تم العثور على " + urls.size() + " صورة. اضغط على الصورة لإرسالها إلى Nezzer، أو انسخ تقرير التشخيص.");
                     showImages(urls);
                 });
             } catch (Exception e) {
