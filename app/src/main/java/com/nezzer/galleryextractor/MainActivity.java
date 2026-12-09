@@ -192,12 +192,12 @@ public class MainActivity extends Activity {
                 String reportText = report.toString(2);
                 runOnUiThread(() -> {
                     progress.setVisibility(View.GONE);
-                    if (urls.isEmpty() && !downloadedVideoPath.isEmpty()) {
+                    if (!downloadedVideoPath.isEmpty()) {
                         lastReport = reportText;
                         copyReportButton.setText("نسخ تقرير التشخيص");
                         copyReportButton.setVisibility(View.VISIBLE);
-                        status.setText("تم تنزيل فيديو TikTok عبر yt-dlp. جارٍ استخراج اللقطات الذكية...");
-                        processTikTokVideo(videoUrls, videoHeaders, downloadedVideoPath);
+                        status.setText("تم تنزيل الفيديو عبر yt-dlp. جارٍ استخراج اللقطات الذكية...");
+                        processTikTokVideo(videoUrls, videoHeaders, downloadedVideoPath, urls);
                         return;
                     }
                     if (urls.isEmpty() && !videoUrls.isEmpty()) {
@@ -250,9 +250,14 @@ public class MainActivity extends Activity {
     }
 
 
-    // Download a TikTok video temporarily, then select representative frames
-    // with Android's built-in decoder. No FFmpeg binary or external service.
+    // Keep the original TikTok entry point while sharing the frame decoder with Facebook.
     private void processTikTokVideo(List<String> addresses, JSONObject videoHeaders, String downloadedVideoPath) {
+        processTikTokVideo(addresses, videoHeaders, downloadedVideoPath, new ArrayList<>());
+    }
+
+    // Decode a downloaded video and optionally display its original Facebook cover first.
+    private void processTikTokVideo(List<String> addresses, JSONObject videoHeaders,
+                                    String downloadedVideoPath, List<String> coverUrls) {
         final String inputLink = linkInput.getText().toString().trim();
         executor.execute(() -> {
             File videoFile = null;
@@ -419,8 +424,12 @@ public class MainActivity extends Activity {
                 runOnUiThread(() -> {
                     progress.setVisibility(View.GONE);
                     status.setText("تم استخراج " + readyFrames.size()
-                        + " لقطات ذكية من الفيديو. اضغط على لقطة لإرسالها إلى Nezzer.");
-                    showLocalFrames(readyFrames);
+                        + " لقطات ذكية من الفيديو. صورة الغلاف واللقطات متاحة للإرسال إلى Nezzer.");
+                    if (coverUrls != null && !coverUrls.isEmpty()) {
+                        showVideoMedia(coverUrls, readyFrames);
+                    } else {
+                        showLocalFrames(readyFrames);
+                    }
                 });
             } catch (Exception e) {
                 for (File frame : frames) {
@@ -443,8 +452,14 @@ public class MainActivity extends Activity {
                     progress.setVisibility(View.GONE);
                     copyReportButton.setText("نسخ تقرير التشخيص");
                     copyReportButton.setVisibility(View.VISIBLE);
-                    status.setText("تعذر استخراج لقطات الفيديو: " + e.getMessage()
-                        + "\\nانسخ تقرير التشخيص وأرسله لتحديد سبب المشكلة.");
+                    if (coverUrls != null && !coverUrls.isEmpty()) {
+                        status.setText("تم الاحتفاظ بصورة غلاف Facebook، لكن تعذر استخراج لقطات الفيديو: "
+                            + e.getMessage());
+                        showImages(coverUrls);
+                    } else {
+                        status.setText("تعذر استخراج لقطات الفيديو: " + e.getMessage()
+                            + "\\nانسخ تقرير التشخيص وأرسله لتحديد سبب المشكلة.");
+                    }
                 });
             } finally {
                 try { retriever.release(); } catch (Exception ignored) {}
@@ -504,6 +519,38 @@ public class MainActivity extends Activity {
             difference += Math.abs(ga - gb);
         }
         return difference / 64.0 < 6.0;
+    }
+
+    private void showVideoMedia(List<String> coverUrls, List<File> frames) {
+        grid.removeAllViews();
+        for (String imageUrl : coverUrls) {
+            ImageView image = new ImageView(this);
+            image.setBackgroundColor(Color.rgb(230, 233, 239));
+            image.setScaleType(ImageView.ScaleType.CENTER_CROP);
+            GridLayout.LayoutParams params = new GridLayout.LayoutParams();
+            params.width = dp(104);
+            params.height = dp(116);
+            params.setMargins(dp(3), dp(3), dp(3), dp(3));
+            grid.addView(image, params);
+            image.setOnClickListener(v -> downloadAndSend(imageUrl));
+            executor.execute(() -> {
+                Bitmap bitmap = loadBitmap(imageUrl);
+                if (bitmap != null) runOnUiThread(() -> image.setImageBitmap(bitmap));
+            });
+        }
+        for (File frame : frames) {
+            ImageView image = new ImageView(this);
+            image.setBackgroundColor(Color.rgb(230, 233, 239));
+            image.setScaleType(ImageView.ScaleType.CENTER_CROP);
+            GridLayout.LayoutParams params = new GridLayout.LayoutParams();
+            params.width = dp(104);
+            params.height = dp(116);
+            params.setMargins(dp(3), dp(3), dp(3), dp(3));
+            grid.addView(image, params);
+            Bitmap bitmap = BitmapFactory.decodeFile(frame.getAbsolutePath());
+            if (bitmap != null) image.setImageBitmap(bitmap);
+            image.setOnClickListener(v -> sendLocalFrame(frame));
+        }
     }
 
     private void showLocalFrames(List<File> frames) {
