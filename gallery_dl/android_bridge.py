@@ -14,11 +14,12 @@ class _Capture(io.StringIO):
         return None
 
 
-def _result(urls=None, videos=None, video_headers=None, error="", code=0, diagnostics=None):
+def _result(urls=None, videos=None, video_headers=None, video_file="", error="", code=0, diagnostics=None):
     return json.dumps({
         "urls": urls or [],
         "videos": videos or [],
         "video_headers": video_headers or {},
+        "video_file": video_file or "",
         "error": error or "",
         "code": int(code or 0),
         "diagnostics": diagnostics or {},
@@ -318,7 +319,7 @@ def _clean_input_url(value):
         candidate = fb.group(1)
     return candidate
 
-def extract(url):
+def extract(url, download_dir=None):
     url = _clean_input_url(url)
     if not url:
         return _result(error="لم أتمكن من العثور على رابط صالح. ألصق الرابط وحده أو مع النص المحيط به.")
@@ -717,12 +718,48 @@ def extract(url):
                 "quiet": True,
                 "no_warnings": True,
                 "noplaylist": True,
-                "skip_download": True,
-                "format": "best",
+                "skip_download": not bool(download_dir),
+                "format": "best[ext=mp4]/best",
+                "socket_timeout": 30,
+                "retries": 2,
+                "fragment_retries": 2,
             }
+            if download_dir:
+                import os
+                os.makedirs(download_dir, exist_ok=True)
+                ydl_options.update({
+                    "outtmpl": os.path.join(download_dir, "tiktok-%(id)s.%(ext)s"),
+                    "overwrites": True,
+                    "continuedl": False,
+                    "nopart": True,
+                })
             with yt_dlp.YoutubeDL(ydl_options) as ydl:
-                info = ydl.extract_info(url, download=False)
+                info = ydl.extract_info(url, download=bool(download_dir))
             if info:
+                if download_dir:
+                    downloaded_path = ""
+                    for requested in info.get("requested_downloads") or []:
+                        requested_path = requested.get("filepath") or requested.get("_filename")
+                        if requested_path and os.path.isfile(requested_path):
+                            downloaded_path = requested_path
+                            break
+                    if not downloaded_path:
+                        prepared_path = ydl.prepare_filename(info)
+                        if os.path.isfile(prepared_path):
+                            downloaded_path = prepared_path
+                    if downloaded_path:
+                        downloaded_size = os.path.getsize(downloaded_path)
+                        diagnostics["extraction_method"] = "yt_dlp_tiktok_native_download"
+                        diagnostics["yt_dlp_extractor"] = info.get("extractor_key", "")
+                        diagnostics["yt_dlp_downloaded_bytes"] = downloaded_size
+                        if downloaded_size >= 1024:
+                            return _result(
+                                video_file=downloaded_path,
+                                diagnostics=diagnostics,
+                            )
+                        diagnostics["yt_dlp_error"] = "Downloaded TikTok file is unexpectedly small"
+                    else:
+                        diagnostics["yt_dlp_error"] = "yt-dlp completed without a local video file"
                 video_candidates = []
                 for media in info.get("requested_formats") or []:
                     media_url = media.get("url")
