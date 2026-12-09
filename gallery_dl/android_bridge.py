@@ -4,6 +4,7 @@ import contextlib
 import io
 import json
 import sys
+import requests
 
 
 class _Capture(io.StringIO):
@@ -24,9 +25,30 @@ def _result(urls=None, error="", code=0):
 
 
 def extract(url):
-    url = (url or "").strip()
+    # Links copied from RTL text fields may contain visual whitespace inside
+    # the hostname. Remove whitespace before validating or dispatching.
+    url = "".join((url or "").split())
     if not url:
         return _result(error="Please enter a link.")
+
+    # Resolve Facebook share links to their canonical post/photo URL.
+    # gallery-dl's Facebook extractor recognizes photo/permalink URLs, not
+    # the /share/<token>/ short-link endpoint itself.
+    if "facebook.com/share/" in url.lower():
+        try:
+            response = requests.get(
+                url,
+                allow_redirects=True,
+                timeout=20,
+                headers={"User-Agent": (
+                    "Mozilla/5.0 (Linux; Android 15) AppleWebKit/537.36 "
+                    "(KHTML, like Gecko) Chrome/125.0.0.0 Mobile Safari/537.36"
+                )},
+            )
+            url = response.url
+            response.close()
+        except requests.RequestException as exc:
+            return _result(error="تعذر فتح رابط مشاركة فيسبوك: {}".format(exc))
 
     stdout = _Capture()
     stderr = _Capture()
