@@ -209,6 +209,14 @@ def _facebook_page_structure_probe(page):
 
 
 
+def _facebook_page_title(page):
+    """Read the document title without treating page metadata as media."""
+    import re
+    from html import unescape
+    match = re.search(r"<title[^>]*>(.*?)</title>", page or "", re.I | re.S)
+    return unescape(re.sub(r"<[^>]+>", "", match.group(1))).strip() if match else ""
+
+
 def _facebook_video_thumbnail_urls(page):
     """Extract only explicit video preview/poster images from Facebook HTML."""
     from html.parser import HTMLParser
@@ -237,7 +245,7 @@ def _facebook_video_thumbnail_urls(page):
             if tag.lower() == "meta":
                 key = (values.get("property") or values.get("name") or "").lower()
                 if key in ("og:image", "og:image:url", "twitter:image",
-                           "og:video:thumbnail", "twitter:player:stream"):
+                           "og:video:thumbnail"):
                     self.add(values.get("content"))
             elif tag.lower() == "video":
                 self.add(values.get("poster"))
@@ -477,14 +485,34 @@ def extract(url):
                         facebook_page_html = post_response.text[:1500000]
                         diagnostics["facebook_post_html_length"] = len(facebook_page_html)
                         from urllib.parse import urlparse as _urlparse
-                        if "/reel/" in _urlparse(url).path.lower():
+                        video_path = _urlparse(url).path.lower()
+                        is_facebook_video = (
+                            "/reel/" in video_path
+                            or "/videos/" in video_path
+                            or video_path == "/watch"
+                            or video_path.rstrip("/").endswith("/watch")
+                        )
+                        if is_facebook_video:
                             preview_urls = _facebook_video_thumbnail_urls(facebook_page_html)
                             diagnostics["facebook_video_preview_candidates"] = len(preview_urls)
+                            diagnostics["facebook_video_media_excluded"] = True
+                            diagnostics["facebook_video_preview_only_mode"] = True
+                            diagnostics["facebook_video_page_requires_login"] = (
+                                "/login" in (post_response.url or "").lower()
+                                or "log in or sign up" in _facebook_page_title(facebook_page_html).lower()
+                            )
                             if preview_urls:
                                 diagnostics["extraction_method"] = "facebook_video_preview_only"
-                                diagnostics["facebook_video_media_excluded"] = True
                                 diagnostics["facebook_video_preview_samples"] = preview_urls[:3]
                                 return _result(urls=preview_urls, diagnostics=diagnostics)
+                            diagnostics["extraction_method"] = "facebook_video_preview_only"
+                            diagnostics["facebook_video_preview_error"] = (
+                                "Facebook did not expose a video preview image in the fetched page"
+                            )
+                            return _result(
+                                error="لم يعرض فيسبوك صورة معاينة الفيديو في الصفحة المتاحة؛ قد يتطلب المنشور تسجيل الدخول.",
+                                diagnostics=diagnostics,
+                            )
                     post_response.close()
                 except requests.RequestException as post_error:
                     diagnostics["facebook_post_fetch_error"] = str(post_error)[:180]
