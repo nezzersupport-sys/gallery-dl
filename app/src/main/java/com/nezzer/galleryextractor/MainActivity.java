@@ -241,6 +241,7 @@ public class MainActivity extends Activity {
     // Download a TikTok video temporarily, then select representative frames
     // with Android's built-in decoder. No FFmpeg binary or external service.
     private void processTikTokVideo(String address) {
+        final String inputLink = linkInput.getText().toString().trim();
         executor.execute(() -> {
             File videoFile = null;
             MediaMetadataRetriever retriever = new MediaMetadataRetriever();
@@ -377,7 +378,7 @@ public class MainActivity extends Activity {
                     videoDiagnostics.put("video_file_size_after_error",
                         videoFile != null && videoFile.exists() ? videoFile.length() : 0);
                     JSONObject report = new JSONObject();
-                    report.put("input", linkInput.getText().toString().trim());
+                    report.put("input", inputLink);
                     report.put("error", e.getMessage() == null ? e.getClass().getName() : e.getMessage());
                     report.put("diagnostics", videoDiagnostics);
                     lastReport = report.toString(2);
