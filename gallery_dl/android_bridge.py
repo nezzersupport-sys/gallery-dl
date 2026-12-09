@@ -73,6 +73,25 @@ def extract(url):
                 diagnostics=diagnostics,
             )
 
+    # Google Images result pages (imgres) carry the original image URL
+    # in the "imgurl" query parameter. gallery-dl does not extract imgres pages.
+    try:
+        from urllib.parse import urlparse, parse_qs, unquote
+        parsed = urlparse(url)
+        if parsed.hostname and parsed.hostname.lower() in ("www.google.com", "google.com") and parsed.path == "/imgres":
+            params = parse_qs(parsed.query)
+            image_values = params.get("imgurl") or params.get("imgurlt") or []
+            if image_values:
+                image_url = unquote(image_values[0]).strip()
+                image_parsed = urlparse(image_url)
+                if image_parsed.scheme in ("http", "https") and image_parsed.netloc:
+                    diagnostics["resolved_url"] = url
+                    diagnostics["image_source_url"] = image_url
+                    diagnostics["extraction_method"] = "google_imgres_imgurl"
+                    return _result(urls=[image_url], diagnostics=diagnostics)
+    except Exception as exc:
+        diagnostics["google_imgres_error"] = "{}: {}".format(type(exc).__name__, exc)
+
     stdout = _Capture()
     stderr = _Capture()
     old_argv = sys.argv[:]
