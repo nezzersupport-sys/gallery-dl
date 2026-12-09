@@ -193,7 +193,7 @@ public class MainActivity extends Activity {
                         copyReportButton.setText("نسخ تقرير التشخيص");
                         copyReportButton.setVisibility(View.VISIBLE);
                         status.setText("تم العثور على فيديو. جارٍ استخراج اللقطات الذكية منه...");
-                        processTikTokVideo(videoUrls.get(0));
+                        processTikTokVideo(videoUrls);
                         return;
                     }
                     if (urls.isEmpty()) {
@@ -240,7 +240,7 @@ public class MainActivity extends Activity {
 
     // Download a TikTok video temporarily, then select representative frames
     // with Android's built-in decoder. No FFmpeg binary or external service.
-    private void processTikTokVideo(String address) {
+    private void processTikTokVideo(List<String> addresses) {
         final String inputLink = linkInput.getText().toString().trim();
         executor.execute(() -> {
             File videoFile = null;
@@ -248,78 +248,97 @@ public class MainActivity extends Activity {
             List<File> frames = new ArrayList<>();
             JSONObject videoDiagnostics = new JSONObject();
             try {
-                URL videoUrl = new URL(address);
-                HttpURLConnection connection = (HttpURLConnection) videoUrl.openConnection();
-                connection.setConnectTimeout(15000);
-                connection.setReadTimeout(30000);
-                connection.setInstanceFollowRedirects(true);
-                connection.setRequestProperty("User-Agent",
-                    "Mozilla/5.0 (Linux; Android 15; SM-G9910) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36");
-                // TikTok CDN URLs may reject anonymous media requests without
-                // the originating page context. Match the browser request.
-                connection.setRequestProperty("Referer", "https://www.tiktok.com/");
-                connection.setRequestProperty("Accept", "*/*");
-                connection.setRequestProperty("Accept-Encoding", "identity");
-                connection.connect();
-                int responseCode = connection.getResponseCode();
-                String responseType = connection.getContentType();
-                String finalVideoUrl = connection.getURL().toString();
-                videoDiagnostics.put("download_http_status", responseCode);
-                videoDiagnostics.put("download_content_type", responseType == null ? "" : responseType);
-                videoDiagnostics.put("download_final_url_host",
-                    new URL(finalVideoUrl).getHost());
-                videoDiagnostics.put("download_content_length_header", connection.getContentLengthLong());
-                if (responseCode < 200 || responseCode >= 300) {
-                    throw new Exception("تعذر تنزيل الفيديو (HTTP " + responseCode + ")");
-                }
-                long contentLength = connection.getContentLengthLong();
-                if (contentLength > 100L * 1024L * 1024L) {
-                    connection.disconnect();
-                    throw new Exception("حجم الفيديو أكبر من الحد المؤقت المسموح (100MB).");
-                }
                 File videoFolder = new File(getCacheDir(), "tiktok");
                 if (!videoFolder.exists() && !videoFolder.mkdirs()) {
-                    connection.disconnect();
                     throw new Exception("تعذر إنشاء مجلد الفيديو المؤقت.");
                 }
-                videoFile = new File(videoFolder, "source-" + System.currentTimeMillis() + ".mp4");
-                long total = 0;
-                try (InputStream input = connection.getInputStream();
-                     FileOutputStream output = new FileOutputStream(videoFile)) {
-                    byte[] buffer = new byte[32768];
-                    int count;
-                    while ((count = input.read(buffer)) != -1) {
-                        total += count;
-                        if (total > 100L * 1024L * 1024L) {
-                            throw new Exception("تجاوز الفيديو حد 100MB.");
+                String lastCandidateError = "لم يُرجع TikTok رابط فيديو صالحاً.";
+                boolean validVideoFound = false;
+                int candidateIndex = 0;
+                for (String address : addresses) {
+                    candidateIndex++;
+                    HttpURLConnection connection = null;
+                    File candidateFile = new File(videoFolder,
+                        "source-" + System.currentTimeMillis() + "-" + candidateIndex + ".mp4");
+                    try {
+                        URL videoUrl = new URL(address);
+                        connection = (HttpURLConnection) videoUrl.openConnection();
+                        connection.setConnectTimeout(15000);
+                        connection.setReadTimeout(30000);
+                        connection.setInstanceFollowRedirects(true);
+                        connection.setRequestProperty("User-Agent",
+                            "Mozilla/5.0 (Linux; Android 15; SM-G9910) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36");
+                        connection.setRequestProperty("Referer", "https://www.tiktok.com/");
+                        connection.setRequestProperty("Accept", "*/*");
+                        connection.setRequestProperty("Accept-Encoding", "identity");
+                        connection.connect();
+                        int responseCode = connection.getResponseCode();
+                        String responseType = connection.getContentType();
+                        String finalVideoUrl = connection.getURL().toString();
+                        videoDiagnostics.put("candidate_count", addresses.size());
+                        videoDiagnostics.put("candidate_tried", candidateIndex);
+                        videoDiagnostics.put("download_http_status", responseCode);
+                        videoDiagnostics.put("download_content_type", responseType == null ? "" : responseType);
+                        videoDiagnostics.put("download_final_url_host", new URL(finalVideoUrl).getHost());
+                        videoDiagnostics.put("download_content_length_header", connection.getContentLengthLong());
+                        if (responseCode < 200 || responseCode >= 300) {
+                            lastCandidateError = "HTTP " + responseCode;
+                            continue;
                         }
-                        output.write(buffer, 0, count);
+                        long contentLength = connection.getContentLengthLong();
+                        if (contentLength > 100L * 1024L * 1024L) {
+                            lastCandidateError = "تجاوز حجم الفيديو حد 100MB.";
+                            continue;
+                        }
+                        long total = 0;
+                        try (InputStream input = connection.getInputStream();
+                             FileOutputStream output = new FileOutputStream(candidateFile)) {
+                            byte[] buffer = new byte[32768];
+                            int count;
+                            while ((count = input.read(buffer)) != -1) {
+                                total += count;
+                                if (total > 100L * 1024L * 1024L) {
+                                    throw new Exception("تجاوز الفيديو حد 100MB.");
+                                }
+                                output.write(buffer, 0, count);
+                            }
+                        }
+                        videoDiagnostics.put("downloaded_bytes", total);
+                        byte[] signature = new byte[16];
+                        int signatureLength;
+                        try (InputStream check = new java.io.FileInputStream(candidateFile)) {
+                            signatureLength = check.read(signature);
+                        }
+                        StringBuilder signatureHex = new StringBuilder();
+                        for (int i = 0; i < Math.max(0, signatureLength); i++) {
+                            if (i > 0) signatureHex.append(' ');
+                            signatureHex.append(String.format(java.util.Locale.US, "%02x", signature[i] & 0xff));
+                        }
+                        videoDiagnostics.put("file_header_hex", signatureHex.toString());
+                        boolean hasMp4Ftyp = signatureLength >= 8
+                            && signature[4] == 'f' && signature[5] == 't'
+                            && signature[6] == 'y' && signature[7] == 'p';
+                        videoDiagnostics.put("mp4_ftyp_signature", hasMp4Ftyp);
+                        if (total >= 1024 && hasMp4Ftyp) {
+                            videoFile = candidateFile;
+                            validVideoFound = true;
+                            break;
+                        }
+                        lastCandidateError = responseType != null && responseType.toLowerCase().contains("html")
+                            ? "أعاد الرابط صفحة HTML بدلاً من الفيديو."
+                            : "الاستجابة ليست ملف MP4 صالحاً.";
+                        candidateFile.delete();
+                    } catch (Exception candidateError) {
+                        lastCandidateError = candidateError.getMessage() == null
+                            ? candidateError.getClass().getSimpleName() : candidateError.getMessage();
+                        candidateFile.delete();
+                    } finally {
+                        if (connection != null) connection.disconnect();
                     }
-                } finally {
-                    connection.disconnect();
                 }
-
-                videoDiagnostics.put("downloaded_bytes", total);
-                byte[] signature = new byte[16];
-                int signatureLength = 0;
-                try (InputStream check = new java.io.FileInputStream(videoFile)) {
-                    signatureLength = check.read(signature);
-                }
-                StringBuilder signatureHex = new StringBuilder();
-                for (int i = 0; i < Math.max(0, signatureLength); i++) {
-                    if (i > 0) signatureHex.append(' ');
-                    signatureHex.append(String.format(java.util.Locale.US, "%02x", signature[i] & 0xff));
-                }
-                videoDiagnostics.put("file_header_hex", signatureHex.toString());
-                boolean hasMp4Ftyp = signatureLength >= 8
-                    && signature[4] == 'f' && signature[5] == 't'
-                    && signature[6] == 'y' && signature[7] == 'p';
-                videoDiagnostics.put("mp4_ftyp_signature", hasMp4Ftyp);
-                if (total < 1024) {
-                    throw new Exception("الملف الذي أعاده TikTok صغير جداً (" + total + " بايت)، وليس فيديو كاملاً.");
-                }
-                if (!hasMp4Ftyp) {
-                    throw new Exception("الاستجابة التي نُزّلت ليست ملف MP4 صالحاً؛ راجع تقرير التشخيص لمعرفة نوعها وبداية محتواها.");
+                if (!validVideoFound) {
+                    videoDiagnostics.put("video_candidates_exhausted", true);
+                    throw new Exception("لم ينجح أي رابط فيديو بديل من TikTok: " + lastCandidateError);
                 }
 
                 retriever.setDataSource(videoFile.getAbsolutePath());
