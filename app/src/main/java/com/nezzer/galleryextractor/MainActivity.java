@@ -148,7 +148,18 @@ public class MainActivity extends Activity {
             try {
                 PyObject bridge = Python.getInstance().getModule("gallery_dl.android_bridge");
                 PyObject result = bridge.callAttr("extract", link);
-                JSONObject payload = new JSONObject(result.toString());
+                if (result == null) {
+                    throw new IllegalStateException(
+                        "Python bridge returned null from extract(); no JSON result was received."
+                    );
+                }
+                String resultJson = result.toString();
+                if (resultJson == null || resultJson.trim().isEmpty() || "None".equals(resultJson)) {
+                    throw new IllegalStateException(
+                        "Python bridge returned an empty result instead of JSON."
+                    );
+                }
+                JSONObject payload = new JSONObject(resultJson);
                 JSONArray imageUrls = payload.optJSONArray("urls");
                 List<String> urls = new ArrayList<>();
                 if (imageUrls != null) {
