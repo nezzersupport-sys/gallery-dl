@@ -23,6 +23,42 @@ def _result(urls=None, error="", code=0, diagnostics=None):
     })
 
 
+
+def _facebook_og_image_urls(page):
+    """Return public Facebook CDN images advertised by Open Graph metadata."""
+    from html.parser import HTMLParser
+    from html import unescape
+    from urllib.parse import urlparse
+
+    class _ImageParser(HTMLParser):
+        def __init__(self):
+            super().__init__()
+            self.images = []
+
+        def handle_starttag(self, tag, attrs):
+            if tag.lower() != "meta":
+                return
+            values = {key.lower(): value for key, value in attrs if key}
+            key = (values.get("property") or values.get("name") or "").lower()
+            if key in ("og:image", "og:image:url", "twitter:image"):
+                value = unescape((values.get("content") or "").strip())
+                if value and value not in self.images:
+                    self.images.append(value)
+
+    parser = _ImageParser()
+    parser.feed(page or "")
+    result = []
+    for image_url in parser.images:
+        parsed = urlparse(image_url)
+        image_host = (parsed.hostname or "").lower()
+        if (parsed.scheme in ("http", "https")
+                and (image_host.endswith("fbcdn.net")
+                     or image_host.endswith("fbsbx.com"))
+                and image_url not in result):
+            result.append(image_url)
+    return result
+
+
 def _clean_input_url(value):
     # Keep the first URL only; ignore copied error text around it.
     import re
@@ -204,6 +240,15 @@ def extract(url):
             message = stderr.getvalue().strip() or (
                 "لم يُرجع gallery-dl روابط صور. قد تكون الصفحة محمية أو تتطلب تسجيل الدخول."
             )
+            if (("KeyError - 'fbid'" in message or "KeyError: 'fbid'" in message)
+                    and facebook_page_html):
+                fallback_images = _facebook_og_image_urls(facebook_page_html)
+                if fallback_images:
+                    diagnostics["extraction_method"] = "facebook_og_image_fallback"
+                    diagnostics["facebook_fallback_reason"] = "gallery-dl KeyError: fbid"
+                    diagnostics["facebook_fallback_images"] = len(fallback_images)
+                    return _result(urls=fallback_images, diagnostics=diagnostics)
+                diagnostics["facebook_fallback_error"] = "No Facebook CDN image found in Open Graph metadata"
             return _result(error=message, code=code, diagnostics=diagnostics)
 
         return _result(urls=found, code=code, diagnostics=diagnostics)
