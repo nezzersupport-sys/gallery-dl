@@ -702,7 +702,23 @@ def extract(url):
     stderr = _Capture()
     old_argv = sys.argv[:]
     try:
-        sys.argv = ["gallery-dl", "--get-urls", "--no-colors", url]
+        # TikTok links are handled in image-only mode: suppress video/audio streams
+        # and request every available cover image. Facebook behavior is unchanged.
+        argv = ["gallery-dl", "--get-urls", "--no-colors"]
+        try:
+            from urllib.parse import urlsplit
+            input_host = (urlsplit(url).hostname or "").lower()
+        except Exception:
+            input_host = ""
+        if (input_host == "tiktok.com" or input_host.endswith(".tiktok.com")
+                or input_host == "tiktokv.com" or input_host.endswith(".tiktokv.com")):
+            argv.extend([
+                "--option", "extractor.tiktok.videos=false",
+                "--option", "extractor.tiktok.audio=false",
+                "--option", "extractor.tiktok.covers=true",
+            ])
+        argv.append(url)
+        sys.argv = argv
         import gallery_dl
         with contextlib.redirect_stdout(stdout), contextlib.redirect_stderr(stderr):
             code = gallery_dl.main()
