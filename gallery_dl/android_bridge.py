@@ -1,5 +1,5 @@
 # Android bridge for the Nezzer Link Images prototype.
-# Return JSON text so Java never depends on Chaquopy collection conversions.
+# Captures gallery-dl output and returns actionable diagnostics to Android.
 import contextlib
 import io
 import json
@@ -11,44 +11,60 @@ class _Capture(io.StringIO):
     """StringIO compatible with gallery-dl's CLI stream setup."""
 
     def reconfigure(self, **kwargs):
-        # Android capture streams have no terminal encoding to reconfigure.
-        # gallery-dl calls this on normal CLI stdout/stderr before writing.
         return None
 
 
-def _result(urls=None, error="", code=0):
+def _result(urls=None, error="", code=0, diagnostics=None):
     return json.dumps({
         "urls": urls or [],
         "error": error or "",
         "code": int(code or 0),
+        "diagnostics": diagnostics or {},
     })
 
 
 def extract(url):
-    # Links copied from RTL text fields may contain visual whitespace inside
-    # the hostname. Remove whitespace before validating or dispatching.
     url = "".join((url or "").split())
     if not url:
         return _result(error="Please enter a link.")
 
-    # Resolve Facebook share links to their canonical post/photo URL.
-    # gallery-dl's Facebook extractor recognizes photo/permalink URLs, not
-    # the /share/<token>/ short-link endpoint itself.
+    diagnostics = {
+        "input_url": url,
+        "resolved_url": url,
+        "http_status": None,
+        "content_type": "",
+        "page_title": "",
+        "gallery_dl_exit_code": None,
+        "stdout_lines": 0,
+    }
+
+    # Resolve Facebook share URLs and retain HTTP metadata for troubleshooting.
     if "facebook.com/share/" in url.lower():
         try:
             response = requests.get(
                 url,
                 allow_redirects=True,
-                timeout=20,
+                timeout=25,
                 headers={"User-Agent": (
                     "Mozilla/5.0 (Linux; Android 15) AppleWebKit/537.36 "
                     "(KHTML, like Gecko) Chrome/125.0.0.0 Mobile Safari/537.36"
                 )},
             )
+            diagnostics["resolved_url"] = response.url
+            diagnostics["http_status"] = response.status_code
+            diagnostics["content_type"] = response.headers.get("Content-Type", "")
+            if "text" in diagnostics["content_type"].lower() or "html" in diagnostics["content_type"].lower():
+                import re
+                match = re.search(r"<title[^>]*>(.*?)</title>", response.text[:200000], re.I | re.S)
+                if match:
+                    diagnostics["page_title"] = re.sub(r"\\s+", " ", match.group(1)).strip()[:180]
             url = response.url
             response.close()
         except requests.RequestException as exc:
-            return _result(error="تعذر فتح رابط مشاركة فيسبوك: {}".format(exc))
+            return _result(
+                error="تعذر فتح رابط مشاركة فيسبوك: {}".format(exc),
+                diagnostics=diagnostics,
+            )
 
     stdout = _Capture()
     stderr = _Capture()
@@ -59,21 +75,27 @@ def extract(url):
         with contextlib.redirect_stdout(stdout), contextlib.redirect_stderr(stderr):
             code = gallery_dl.main()
 
+        output_lines = stdout.getvalue().splitlines()
+        diagnostics["gallery_dl_exit_code"] = code
+        diagnostics["stdout_lines"] = len(output_lines)
         found = []
-        for line in stdout.getvalue().splitlines():
+        for line in output_lines:
             value = line.strip()
             if value.startswith(("https://", "http://")) and value not in found:
                 found.append(value)
 
         if not found:
             message = stderr.getvalue().strip() or (
-                "No image URLs were returned. This link may need sign-in "
-                "or may not be supported."
+                "لم يُرجع gallery-dl روابط صور. قد تكون الصفحة محمية أو تتطلب تسجيل الدخول."
             )
-            return _result(error=message, code=code)
+            return _result(error=message, code=code, diagnostics=diagnostics)
 
-        return _result(urls=found, code=code)
+        return _result(urls=found, code=code, diagnostics=diagnostics)
     except BaseException as exc:
-        return _result(error="{}: {}".format(type(exc).__name__, exc))
+        diagnostics["exception_type"] = type(exc).__name__
+        return _result(
+            error="{}: {}".format(type(exc).__name__, exc),
+            diagnostics=diagnostics,
+        )
     finally:
         sys.argv = old_argv
