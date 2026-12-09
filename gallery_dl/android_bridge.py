@@ -25,30 +25,34 @@ def _result(urls=None, error="", code=0, diagnostics=None):
 
 
 def _facebook_page_image_urls(page):
-    """Extract image URLs from Facebook HTML metadata, img tags and embedded JSON."""
+    """Select the single primary Facebook post/ad image, not page chrome assets."""
     import re
     from html.parser import HTMLParser
     from html import unescape
-    from urllib.parse import urlparse
+    from urllib.parse import urlparse, parse_qs
 
     class _ImageParser(HTMLParser):
         def __init__(self):
             super().__init__()
+            self.primary = []
             self.images = []
 
-        def add(self, value):
+        def add(self, value, primary=False):
             value = unescape((value or "").replace("\\\\/", "/").strip())
             if value.startswith("//"):
                 value = "https:" + value
-            if value and value not in self.images:
-                self.images.append(value)
+            if not value:
+                return
+            target = self.primary if primary else self.images
+            if value not in target:
+                target.append(value)
 
         def handle_starttag(self, tag, attrs):
             values = {key.lower(): value for key, value in attrs if key}
             if tag.lower() == "meta":
                 key = (values.get("property") or values.get("name") or "").lower()
                 if key in ("og:image", "og:image:url", "twitter:image"):
-                    self.add(values.get("content"))
+                    self.add(values.get("content"), primary=True)
             elif tag.lower() == "img":
                 self.add(values.get("src"))
                 self.add(values.get("data-src"))
@@ -58,21 +62,59 @@ def _facebook_page_image_urls(page):
 
     parser = _ImageParser()
     parser.feed(page or "")
-    # Facebook frequently embeds CDN image URLs in escaped Relay/Comet JSON
-    # rather than in HTML image tags.
     raw = (page or "").replace("\\\\/", "/").replace("\\u0026", "&").replace("&amp;", "&")
-    for match in re.findall(r'https?://[^"\\\s<>]+', raw):
+    for match in re.findall(r'https?://[^"\\s<>]+', raw):
         if "fbcdn.net" in match or "fbsbx.com" in match:
             parser.add(match.rstrip("),;"))
-    result = []
-    for value in parser.images:
+
+    def valid(value):
         parsed = urlparse(value)
         host = (parsed.hostname or "").lower()
-        if (parsed.scheme in ("http", "https")
-                and (host.endswith("fbcdn.net") or host.endswith("fbsbx.com"))
-                and value not in result):
-            result.append(value)
-    return result[:30]
+        path = parsed.path.lower()
+        if (parsed.scheme not in ("http", "https")
+                or not (host.endswith("fbcdn.net") or host.endswith("fbsbx.com"))):
+            return False
+        # Reject common page chrome, branding, tracking and profile assets.
+        if any(token in path for token in (
+                "logo", "icon", "favicon", "sprite", "profile", "avatar",
+                "s50x50", "s32x32", "s24x24", "pixel")):
+            return False
+        return True
+
+    # Open Graph is the image Facebook itself advertises for the post/ad.
+    # Prefer it over incidental logos and UI images found in the page source.
+    for value in parser.primary:
+        if valid(value):
+            return [value]
+
+    candidates = []
+    for value in parser.images:
+        if valid(value) and value not in candidates:
+            candidates.append(value)
+    if not candidates:
+        return []
+
+    def image_score(value):
+        parsed = urlparse(value)
+        query = parse_qs(parsed.query)
+        dimensions = []
+        for key in ("width", "height", "w", "h"):
+            for item in query.get(key, []):
+                match = re.search(r"\\d+", item)
+                if match:
+                    dimensions.append(int(match.group(0)))
+        score = max(dimensions) if dimensions else 0
+        lowered = value.lower()
+        if any(token in lowered for token in ("p360x360", "s320x320", "s200x200")):
+            score = min(score, 360)
+        if "stp=dst-jpg_s" in lowered or "stp=dst-webp_s" in lowered:
+            match = re.search(r"_s(\\d+)x(\\d+)", lowered)
+            if match:
+                score = max(score, int(match.group(1)), int(match.group(2)))
+        return score
+
+    candidates.sort(key=image_score, reverse=True)
+    return candidates[:1]
 
 
 def _facebook_og_image_urls(page):
