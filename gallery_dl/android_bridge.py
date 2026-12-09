@@ -61,7 +61,7 @@ def _facebook_page_image_urls(page):
     # Facebook frequently embeds CDN image URLs in escaped Relay/Comet JSON
     # rather than in HTML image tags.
     raw = (page or "").replace("\\\\/", "/").replace("\\u0026", "&").replace("&amp;", "&")
-    for match in re.findall(r'https?://[^"\\\s<>]+', raw):
+    for match in re.findall(r'https?://[^"\\s<>]+', raw):
         if "fbcdn.net" in match or "fbsbx.com" in match:
             parser.add(match.rstrip("),;"))
     result = []
@@ -247,8 +247,8 @@ def _facebook_video_thumbnail_urls(page):
     # Some Comet pages keep the preview URL in a video-specific JSON field.
     source = (page or "").replace("\\\\/", "/").replace("\\u0026", "&")
     patterns = (
-        r'"(?:preferred_thumbnail|video_thumbnail|thumbnailImage|thumbnail_url)"\\s*:\\s*"([^"]+)"',
-        r'"(?:image|thumbnail)"\\s*:\\s*\\{[^{}]{0,500}?"uri"\\s*:\\s*"([^"]+)"',
+        r'"(?:preferred_thumbnail|video_thumbnail|thumbnailImage|thumbnail_url)"\s*:\s*"([^"]+)"',
+        r'"(?:image|thumbnail)"\s*:\s*\{[^{}]{0,500}?"uri"\s*:\s*"([^"]+)"',
     )
     for pattern in patterns:
         for match in re.finditer(pattern, source, re.I):
