@@ -531,7 +531,7 @@ def extract(url):
         is_group_landing = (
             (group_parts.hostname or "").lower().endswith("facebook.com")
             and bool(__import__("re").match(
-                r"^/groups/\\d+/?$", group_parts.path, __import__("re").I
+                r"^/groups/\d+/?$", group_parts.path, __import__("re").I
             ))
             and "facebook.com/share/" in diagnostics.get("input_url", "").lower()
         )
