@@ -37,7 +37,7 @@ def _facebook_page_image_urls(page):
             self.images = []
 
         def add(self, value):
-            value = unescape((value or "").replace("\\\\/", "/").strip())
+            value = unescape(re.sub(r"\\+/", "/", (value or "")).strip())
             if value.startswith("//"):
                 value = "https:" + value
             if value and value not in self.images:
@@ -60,7 +60,7 @@ def _facebook_page_image_urls(page):
     parser.feed(page or "")
     # Facebook frequently embeds CDN image URLs in escaped Relay/Comet JSON
     # rather than in HTML image tags.
-    raw = (page or "").replace("\\\\/", "/").replace("\\u0026", "&").replace("&amp;", "&")
+    raw = re.sub(r"\\+/", "/", page or "").replace("\\u0026", "&").replace("&amp;", "&")
     for match in re.findall(r'https?://[^"\\s<>]+', raw):
         if "fbcdn.net" in match or "fbsbx.com" in match:
             parser.add(match.rstrip("),;"))
@@ -607,7 +607,13 @@ def extract(url):
                 )
                 candidates = _facebook_page_image_urls(marketplace_html)
                 diagnostics["facebook_marketplace_images_before_filter"] = len(candidates)
-                diagnostics["facebook_marketplace_image_samples"] = candidates[:5]
+                diagnostics["facebook_marketplace_image_samples"] = candidates[:8]
+                diagnostics["facebook_marketplace_embedded_image_url_count"] = len(
+                    __import__("re").findall(
+                        r"https?://[^\\"\\s<>]*(?:fbcdn\\.net|fbsbx\\.com)[^\\"\\s<>]*",
+                        __import__("re").sub(r"\\\\+/", "/", marketplace_html)
+                    )
+                )
                 large_images, filter_stats = _facebook_large_image_urls(candidates)
                 diagnostics["facebook_marketplace_images_after_filter"] = len(large_images)
                 diagnostics["facebook_marketplace_image_filter"] = filter_stats
