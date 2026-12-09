@@ -38,6 +38,8 @@ public class MainActivity extends Activity {
     private TextView status;
     private ProgressBar progress;
     private GridLayout grid;
+    private Button copyReportButton;
+    private String lastReport = "";
 
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
@@ -92,7 +94,20 @@ public class MainActivity extends Activity {
         status.setTextSize(13);
         status.setTextColor(Color.DKGRAY);
         status.setPadding(0, dp(12), 0, dp(12));
+        status.setTextIsSelectable(true);
         page.addView(status);
+
+        copyReportButton = new Button(this);
+        copyReportButton.setText("نسخ تقرير الخطأ");
+        copyReportButton.setVisibility(View.GONE);
+        copyReportButton.setOnClickListener(v -> {
+            if (lastReport.isEmpty()) return;
+            android.content.ClipboardManager clipboard =
+                (android.content.ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
+            clipboard.setPrimaryClip(android.content.ClipData.newPlainText("Nezzer extraction report", lastReport));
+            status.setText(status.getText() + "\\nتم نسخ التقرير. أرسله هنا.");
+        });
+        page.addView(copyReportButton, new LinearLayout.LayoutParams(-1, dp(48)));
 
         grid = new GridLayout(this);
         grid.setColumnCount(3);
@@ -136,16 +151,33 @@ public class MainActivity extends Activity {
                     }
                 }
                 String error = payload.optString("error", "");
+                JSONObject diagnostics = payload.optJSONObject("diagnostics");
+                JSONObject report = new JSONObject();
+                try {
+                    report.put("input", link);
+                    report.put("error", error);
+                    report.put("diagnostics", diagnostics != null ? diagnostics : new JSONObject());
+                } catch (Exception ignored) {}
+                String reportText = report.toString(2);
                 runOnUiThread(() -> {
                     progress.setVisibility(View.GONE);
-                    if (urls.isEmpty()) { status.setText("لم يتم العثور على صور.\n" + error); return; }
+                    if (urls.isEmpty()) {
+                        lastReport = reportText;
+                        copyReportButton.setVisibility(View.VISIBLE);
+                        status.setText("لم يتم العثور على صور.\\n" + error + "\\n\\nتقرير التشخيص:\\n" + reportText);
+                        return;
+                    }
+                    lastReport = "";
+                    copyReportButton.setVisibility(View.GONE);
                     status.setText("تم العثور على " + urls.size() + " صورة. اضغط على الصورة لإرسالها إلى Nezzer.");
                     showImages(urls);
                 });
             } catch (Exception e) {
                 runOnUiThread(() -> {
                     progress.setVisibility(View.GONE);
-                    status.setText("حدث خطأ أثناء الاستخراج: " + e.getMessage());
+                    lastReport = "Exception: " + e.getClass().getName() + "\\nMessage: " + e.getMessage();
+                    copyReportButton.setVisibility(View.VISIBLE);
+                    status.setText("حدث خطأ أثناء الاستخراج: " + e.getMessage() + "\\n\\n" + lastReport);
                 });
             }
         });
