@@ -468,6 +468,9 @@ def extract(url):
 
         if "facebook.com" in url.lower() and len(found) > 1:
             diagnostics["facebook_images_before_filter"] = len(found)
+            # Include a few extracted candidates in diagnostics so we can
+            # identify Facebook rendition formats without downloading them.
+            diagnostics["facebook_image_candidate_samples"] = found[:5]
             found, filter_stats = _facebook_large_image_urls(found)
             diagnostics["facebook_images_after_filter"] = len(found)
             diagnostics["facebook_image_filter"] = "all_large_renditions_by_url_dimensions"
