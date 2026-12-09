@@ -476,12 +476,19 @@ def extract(url, download_dir=None):
                             break
             url = diagnostics["resolved_url"]
             if "facebook.com" in url.lower():
-                from urllib.parse import urlparse as _facebook_urlparse
-                direct_path = _facebook_urlparse(url).path.lower()
+                direct_path = original.path.lower()
                 if __import__("re").search(
                     r"/(?:reel|videos?|watch|posts|permalink)/", direct_path, __import__("re").I
                 ):
                     diagnostics.setdefault("facebook_resolution", "direct_facebook_post_url")
+                    # Keep the original post URL if Facebook redirected the
+                    # unauthenticated page fetch to a login screen.
+                    if "/login" in url.lower():
+                        url = urlunsplit((
+                            original.scheme, original.netloc, original.path,
+                            original.query, ""
+                        ))
+                        diagnostics["resolved_url"] = url
             response.close()
 
             # The share wrapper may expose only the canonical post URL.
