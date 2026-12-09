@@ -313,9 +313,11 @@ def extract(url):
                     and facebook_page_html):
                 fallback_images = _facebook_page_image_urls(facebook_page_html)
                 if fallback_images:
-                    diagnostics["extraction_method"] = "facebook_page_html_image_fallback"
+                    diagnostics["extraction_method"] = "facebook_first_photo_media_attachment"
                     diagnostics["facebook_fallback_reason"] = "gallery-dl KeyError: fbid"
                     diagnostics["facebook_fallback_images"] = len(fallback_images)
+                    diagnostics["facebook_attachment_id"] = _facebook_page_image_urls.last_attachment_id
+                    diagnostics["facebook_attachment_source"] = "__isMedia:Photo"
                     return _result(urls=fallback_images, diagnostics=diagnostics)
                 diagnostics["facebook_fallback_error"] = "No Facebook CDN image found in canonical post HTML"
             return _result(error=message, code=code, diagnostics=diagnostics)
@@ -324,43 +326,18 @@ def extract(url):
     except BaseException as exc:
         diagnostics["exception_type"] = type(exc).__name__
 
-        # gallery-dl currently assumes Facebook post images expose an fbid
-        # query parameter. Some public page/ad posts do not, so use the
-        # page's Open Graph image as a single-image fallback in that case.
+        # Use structured post media data; do not substitute OG/page icons.
         if isinstance(exc, KeyError) and exc.args == ("fbid",) and facebook_page_html:
             try:
-                from html.parser import HTMLParser
-                from html import unescape
-                from urllib.parse import urlparse
-
-                class _FacebookImageParser(HTMLParser):
-                    def __init__(self):
-                        super().__init__()
-                        self.images = []
-
-                    def handle_starttag(self, tag, attrs):
-                        if tag.lower() != "meta":
-                            return
-                        values = {key.lower(): value for key, value in attrs if key}
-                        key = (values.get("property") or values.get("name") or "").lower()
-                        if key in ("og:image", "og:image:url", "twitter:image"):
-                            value = unescape((values.get("content") or "").strip())
-                            if value and value not in self.images:
-                                self.images.append(value)
-
-                parser = _FacebookImageParser()
-                parser.feed(facebook_page_html)
-                for image_url in parser.images:
-                    parsed_image = urlparse(image_url)
-                    image_host = (parsed_image.hostname or "").lower()
-                    if (parsed_image.scheme in ("http", "https")
-                            and (image_host.endswith("fbcdn.net")
-                                 or image_host.endswith("fbsbx.com"))):
-                        diagnostics["extraction_method"] = "facebook_og_image_fallback"
-                        diagnostics["facebook_fallback_reason"] = "gallery-dl KeyError: fbid"
-                        diagnostics["facebook_fallback_images"] = len(parser.images)
-                        return _result(urls=[image_url], diagnostics=diagnostics)
-                diagnostics["facebook_fallback_error"] = "No Facebook CDN image found in Open Graph metadata"
+                fallback_images = _facebook_page_image_urls(facebook_page_html)
+                if fallback_images:
+                    diagnostics["extraction_method"] = "facebook_first_photo_media_attachment"
+                    diagnostics["facebook_fallback_reason"] = "gallery-dl KeyError: fbid"
+                    diagnostics["facebook_fallback_images"] = len(fallback_images)
+                    diagnostics["facebook_attachment_id"] = _facebook_page_image_urls.last_attachment_id
+                    diagnostics["facebook_attachment_source"] = "__isMedia:Photo"
+                    return _result(urls=fallback_images, diagnostics=diagnostics)
+                diagnostics["facebook_fallback_error"] = "No valid URL in first Photo media attachment"
             except Exception as fallback_exc:
                 diagnostics["facebook_fallback_error"] = "{}: {}".format(
                     type(fallback_exc).__name__, fallback_exc
