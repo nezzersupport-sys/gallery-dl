@@ -297,7 +297,8 @@ public class MainActivity extends Activity {
                         connection.setInstanceFollowRedirects(true);
                         connection.setRequestProperty("User-Agent",
                             "Mozilla/5.0 (Linux; Android 15; SM-G9910) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36");
-                        connection.setRequestProperty("Referer", inputLink.toLowerCase().contains("youtube") || inputLink.contains("youtu.be")\n                            ? "https://www.youtube.com/" : "https://www.tiktok.com/");
+                        connection.setRequestProperty("Referer", inputLink.toLowerCase().contains("youtube") || inputLink.contains("youtu.be")
+                            ? "https://www.youtube.com/" : "https://www.tiktok.com/");
                         connection.setRequestProperty("Accept", "*/*");
                         connection.setRequestProperty("Accept-Encoding", "identity");
                         java.util.Iterator<String> headerNames = videoHeaders.keys();
