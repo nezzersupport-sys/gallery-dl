@@ -73,29 +73,58 @@ _facebook_page_image_urls.last_reason = ""
 
 
 def _facebook_page_structure_probe(page):
-    """Return compact clues about Facebook's embedded media representation."""
+    """Return bounded samples around actual Facebook CDN image URLs and media keys."""
     import re
 
     source = page or ""
+    url_pattern = re.compile(r"https?:\\?/\\?/[^\\s\\"'<>]*?fbcdn\\.net[^\\s\\"'<>]*", re.I)
+    url_matches = list(url_pattern.finditer(source))
     counts = {
         "facebook_is_media_token_count": source.count("__isMedia"),
         "facebook_photo_word_count": len(re.findall(r"Photo", source, re.I)),
-        "facebook_escaped_is_media_count": source.count('\\\"__isMedia\\\"'),
+        "facebook_escaped_is_media_count": source.count('\\\\"__isMedia\\\\"'),
         "facebook_html_entity_is_media_count": source.count("&quot;__isMedia&quot;"),
-        "facebook_fbcdn_url_count": len(re.findall(r"https?[^\s\"']*fbcdn\.net", source, re.I)),
+        "facebook_fbcdn_url_count": len(url_matches),
+        "facebook_media_keyword_counts": {
+            key: len(re.findall(pattern, source, re.I))
+            for key, pattern in {
+                "photo": r"photo",
+                "attachment": r"attachment",
+                "image": r"image",
+                "story": r"story",
+                "comet": r"comet",
+                "media": r"media",
+                "creation_story": r"creation_story",
+            }.items()
+        },
     }
-    positions = []
-    for token in ("__isMedia", "&quot;__isMedia&quot;", "fbcdn.net"):
-        position = source.find(token)
-        if position >= 0 and all(abs(position - old) > 250 for old in positions):
-            positions.append(position)
-    snippets = []
-    for position in positions[:3]:
-        snippet = re.sub(r"\s+", " ", source[max(0, position - 260):position + 520])
-        snippets.append(snippet[:800])
-    counts["facebook_structure_samples"] = snippets
-    return counts
 
+    # Sample URLs from across the page, not just the first fbcdn occurrence.
+    url_samples = []
+    if url_matches:
+        sample_count = min(7, len(url_matches))
+        indexes = sorted(set(
+            round(i * (len(url_matches) - 1) / (sample_count - 1))
+            for i in range(sample_count)
+        )) if sample_count > 1 else [0]
+        for index in indexes:
+            match = url_matches[index]
+            url_samples.append({
+                "url": match.group(0)[:260],
+                "context": re.sub(r"\s+", " ", source[max(0, match.start() - 180):match.end() + 220])[:650],
+            })
+    counts["facebook_fbcdn_samples"] = url_samples
+
+    keyword_samples = []
+    for token in ('"photo"', '"attachments"', '"image"', '"creation_story"', 'comet_photo'):
+        position = source.lower().find(token.lower())
+        if position >= 0:
+            keyword_samples.append({
+                "token": token,
+                "context": re.sub(r"\s+", " ", source[max(0, position - 220):position + 500])[:700],
+            })
+    counts["facebook_media_keyword_samples"] = keyword_samples
+    return counts
 def _facebook_og_image_urls(page):
     """Return public Facebook CDN images advertised by Open Graph metadata."""
     from html.parser import HTMLParser
