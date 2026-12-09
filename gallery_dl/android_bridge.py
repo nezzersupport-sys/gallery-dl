@@ -489,26 +489,87 @@ def extract(url, download_dir=None):
                         diagnostics["facebook_post_html_length"] = len(facebook_page_html)
                         from urllib.parse import urlparse as _urlparse
                         video_path = _urlparse(url).path.lower()
+                        video_html_lower = facebook_page_html.lower()
+                        video_markers = (
+                            '"og:video"', '"og:video:url"', '"og:video:secure_url"',
+                            '<video', 'browser_native_hd_url', 'playable_url',
+                            'videodeliverylegacyfields', '"videoid"', '"video_id"',
+                        )
                         is_facebook_video = (
                             "/reel/" in video_path
                             or "/videos/" in video_path
                             or video_path == "/watch"
                             or video_path.rstrip("/").endswith("/watch")
+                            or any(marker in video_html_lower for marker in video_markers)
                         )
                         if is_facebook_video:
                             preview_urls = _facebook_video_thumbnail_urls(facebook_page_html)
+                            if not preview_urls:
+                                preview_urls = _facebook_og_image_urls(facebook_page_html)
+                            preview_urls = preview_urls[:3]
                             diagnostics["facebook_video_preview_candidates"] = len(preview_urls)
-                            diagnostics["facebook_video_media_excluded"] = True
-                            diagnostics["facebook_video_preview_only_mode"] = True
+                            diagnostics["facebook_video_preview_samples"] = preview_urls
                             diagnostics["facebook_video_page_requires_login"] = (
                                 "/login" in (post_response.url or "").lower()
                                 or "log in or sign up" in _facebook_page_title(facebook_page_html).lower()
                             )
+                            diagnostics["facebook_video_native_download_attempted"] = bool(download_dir)
+                            # Keep the original Facebook cover, then try yt-dlp's
+                            # Facebook extractor to download the actual video locally.
+                            # This path is isolated from normal photo posts/albums.
+                            if download_dir:
+                                try:
+                                    import os
+                                    import yt_dlp
+                                    facebook_video_dir = os.path.join(download_dir, "facebook")
+                                    os.makedirs(facebook_video_dir, exist_ok=True)
+                                    ydl_options = {
+                                        "quiet": True,
+                                        "no_warnings": True,
+                                        "noplaylist": True,
+                                        "format": "best[ext=mp4]/best",
+                                        "socket_timeout": 30,
+                                        "retries": 2,
+                                        "fragment_retries": 2,
+                                        "max_filesize": 100 * 1024 * 1024,
+                                        "outtmpl": os.path.join(facebook_video_dir, "facebook-%(id)s.%(ext)s"),
+                                        "overwrites": True,
+                                        "continuedl": False,
+                                        "nopart": True,
+                                    }
+                                    with yt_dlp.YoutubeDL(ydl_options) as ydl:
+                                        video_info = ydl.extract_info(url, download=True)
+                                        downloaded_path = ""
+                                        for requested in (video_info or {}).get("requested_downloads") or []:
+                                            requested_path = requested.get("filepath") or requested.get("_filename")
+                                            if requested_path and os.path.isfile(requested_path):
+                                                downloaded_path = requested_path
+                                                break
+                                        if not downloaded_path and video_info:
+                                            prepared_path = ydl.prepare_filename(video_info)
+                                            if os.path.isfile(prepared_path):
+                                                downloaded_path = prepared_path
+                                    if downloaded_path and os.path.getsize(downloaded_path) >= 1024:
+                                        diagnostics["extraction_method"] = "facebook_video_cover_plus_yt_dlp_frames"
+                                        diagnostics["facebook_video_extractor"] = (video_info or {}).get("extractor_key", "")
+                                        diagnostics["facebook_video_downloaded_bytes"] = os.path.getsize(downloaded_path)
+                                        diagnostics["facebook_video_file"] = True
+                                        return _result(
+                                            urls=preview_urls,
+                                            video_file=downloaded_path,
+                                            diagnostics=diagnostics,
+                                        )
+                                    diagnostics["facebook_video_download_error"] = (
+                                        "yt-dlp did not produce a valid local Facebook video file"
+                                    )
+                                except Exception as video_error:
+                                    diagnostics["facebook_video_download_error"] = (
+                                        "{}: {}".format(type(video_error).__name__, str(video_error)[:240])
+                                    )
+                            diagnostics["extraction_method"] = "facebook_video_cover_only_fallback"
+                            diagnostics["facebook_video_preview_only_mode"] = True
                             if preview_urls:
-                                diagnostics["extraction_method"] = "facebook_video_preview_only"
-                                diagnostics["facebook_video_preview_samples"] = preview_urls[:3]
                                 return _result(urls=preview_urls, diagnostics=diagnostics)
-                            diagnostics["extraction_method"] = "facebook_video_preview_only"
                             diagnostics["facebook_video_preview_error"] = (
                                 "Facebook did not expose a video preview image in the fetched page"
                             )
