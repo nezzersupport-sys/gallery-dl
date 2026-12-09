@@ -110,6 +110,12 @@ class TiktokExtractor(Extractor):
                 elif "video" in post:
                     if self.video == "ytdl":
                         ytdl_media = "video"
+                    elif self.video == "all":
+                        url = self._extract_video(post)
+                        yield Message.Url, url, post
+                        for fallback_url in post.get("_fallback", ()):
+                            yield Message.Url, fallback_url, post
+                        post.pop("_fallback", None)
                     elif self.video and (url := self._extract_video(post)):
                         yield Message.Url, url, post
                         del post["_fallback"]
