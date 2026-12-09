@@ -25,96 +25,53 @@ def _result(urls=None, error="", code=0, diagnostics=None):
 
 
 def _facebook_page_image_urls(page):
-    """Select the single primary Facebook post/ad image, not page chrome assets."""
+    """Extract the first actual Photo media attachment from Facebook post data.
+
+    Do not scan arbitrary page images, Open Graph metadata, or CDN URLs:
+    those commonly point to account icons and page chrome rather than the
+    image attached to the post/ad.
+    """
     import re
-    from html.parser import HTMLParser
     from html import unescape
-    from urllib.parse import urlparse, parse_qs
+    from urllib.parse import urlparse
 
-    class _ImageParser(HTMLParser):
-        def __init__(self):
-            super().__init__()
-            self.primary = []
-            self.images = []
-
-        def add(self, value, primary=False):
-            value = unescape((value or "").replace("\\\\/", "/").strip())
-            if value.startswith("//"):
-                value = "https:" + value
-            if not value:
-                return
-            target = self.primary if primary else self.images
-            if value not in target:
-                target.append(value)
-
-        def handle_starttag(self, tag, attrs):
-            values = {key.lower(): value for key, value in attrs if key}
-            if tag.lower() == "meta":
-                key = (values.get("property") or values.get("name") or "").lower()
-                if key in ("og:image", "og:image:url", "twitter:image"):
-                    self.add(values.get("content"), primary=True)
-            elif tag.lower() == "img":
-                self.add(values.get("src"))
-                self.add(values.get("data-src"))
-                self.add(values.get("data-original"))
-                for candidate in (values.get("srcset") or "").split(","):
-                    self.add(candidate.strip().split(" ")[0])
-
-    parser = _ImageParser()
-    parser.feed(page or "")
-    raw = (page or "").replace("\\\\/", "/").replace("\\u0026", "&").replace("&amp;", "&")
-    for match in re.findall(r'https?://[^"\\s<>]+', raw):
-        if "fbcdn.net" in match or "fbsbx.com" in match:
-            parser.add(match.rstrip("),;"))
-
-    def valid(value):
-        parsed = urlparse(value)
-        host = (parsed.hostname or "").lower()
-        path = parsed.path.lower()
-        if (parsed.scheme not in ("http", "https")
-                or not (host.endswith("fbcdn.net") or host.endswith("fbsbx.com"))):
-            return False
-        # Reject common page chrome, branding, tracking and profile assets.
-        if any(token in path for token in (
-                "logo", "icon", "favicon", "sprite", "profile", "avatar",
-                "s50x50", "s32x32", "s24x24", "pixel")):
-            return False
-        return True
-
-    # Open Graph is the image Facebook itself advertises for the post/ad.
-    # Prefer it over incidental logos and UI images found in the page source.
-    for value in parser.primary:
-        if valid(value):
-            return [value]
-
-    candidates = []
-    for value in parser.images:
-        if valid(value) and value not in candidates:
-            candidates.append(value)
-    if not candidates:
+    source = (page or "").replace("\\\\/", "/").replace("\\\\u0026", "&")
+    marker = '"__isMedia":"Photo"'
+    position = source.find(marker)
+    if position < 0:
         return []
 
-    def image_score(value):
-        parsed = urlparse(value)
-        query = parse_qs(parsed.query)
-        dimensions = []
-        for key in ("width", "height", "w", "h"):
-            for item in query.get(key, []):
-                match = re.search(r"\\d+", item)
-                if match:
-                    dimensions.append(int(match.group(0)))
-        score = max(dimensions) if dimensions else 0
-        lowered = value.lower()
-        if any(token in lowered for token in ("p360x360", "s320x320", "s200x200")):
-            score = min(score, 360)
-        if "stp=dst-jpg_s" in lowered or "stp=dst-webp_s" in lowered:
-            match = re.search(r"_s(\\d+)x(\\d+)", lowered)
-            if match:
-                score = max(score, int(match.group(1)), int(match.group(2)))
-        return score
+    # gallery-dl's Facebook post parser uses the first Photo media node and
+    # reads its URL before target_group. Keep the same structural boundary.
+    end = source.find('"target_group"', position)
+    if end < 0:
+        next_media = source.find('"__isMedia"', position + len(marker))
+        end = next_media if next_media >= 0 else min(len(source), position + 30000)
+    media = source[position:end]
 
-    candidates.sort(key=image_score, reverse=True)
-    return candidates[:1]
+    url_match = re.search(r'"url"\\s*:\\s*"((?:\\\\.|[^"\\\\])*)"', media)
+    if not url_match:
+        return []
+
+    raw_url = url_match.group(1)
+    try:
+        image_url = unescape(json.loads('"' + raw_url + '"')).strip()
+    except Exception:
+        image_url = unescape(raw_url.replace('\\\\/', '/').replace('\\\\u0026', '&')).strip()
+
+    parsed = urlparse(image_url)
+    host = (parsed.hostname or "").lower()
+    if (parsed.scheme not in ("http", "https")
+            or not (host.endswith("fbcdn.net") or host.endswith("fbsbx.com"))):
+        return []
+
+    id_match = re.search(r'"id"\\s*:\\s*"([^"]+)"', media)
+    attachment_id = id_match.group(1) if id_match else ""
+    _facebook_page_image_urls.last_attachment_id = attachment_id
+    return [image_url]
+
+
+_facebook_page_image_urls.last_attachment_id = ""
 
 
 def _facebook_og_image_urls(page):
