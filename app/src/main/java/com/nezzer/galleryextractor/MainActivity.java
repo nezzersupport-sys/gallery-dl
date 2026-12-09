@@ -5,6 +5,7 @@ import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.graphics.Color;
 import android.graphics.Typeface;
+import android.media.MediaMetadataRetriever;
 import android.net.Uri;
 import android.os.Bundle;
 import android.view.View;
@@ -168,6 +169,14 @@ public class MainActivity extends Activity {
                         if (!value.isEmpty()) urls.add(value);
                     }
                 }
+                JSONArray videoArray = payload.optJSONArray("videos");
+                List<String> videoUrls = new ArrayList<>();
+                if (videoArray != null) {
+                    for (int i = 0; i < videoArray.length(); i++) {
+                        String value = videoArray.optString(i, "");
+                        if (!value.isEmpty()) videoUrls.add(value);
+                    }
+                }
                 String error = payload.optString("error", "");
                 JSONObject diagnostics = payload.optJSONObject("diagnostics");
                 JSONObject report = new JSONObject();
@@ -179,6 +188,14 @@ public class MainActivity extends Activity {
                 String reportText = report.toString(2);
                 runOnUiThread(() -> {
                     progress.setVisibility(View.GONE);
+                    if (urls.isEmpty() && !videoUrls.isEmpty()) {
+                        lastReport = reportText;
+                        copyReportButton.setText("نسخ تقرير التشخيص");
+                        copyReportButton.setVisibility(View.VISIBLE);
+                        status.setText("تم العثور على فيديو. جارٍ استخراج اللقطات الذكية منه...");
+                        processTikTokVideo(videoUrls.get(0));
+                        return;
+                    }
                     if (urls.isEmpty()) {
                         lastReport = reportText;
                         copyReportButton.setVisibility(View.VISIBLE);
@@ -217,6 +234,194 @@ public class MainActivity extends Activity {
                 Bitmap bitmap = loadBitmap(imageUrl);
                 if (bitmap != null) runOnUiThread(() -> image.setImageBitmap(bitmap));
             });
+        }
+    }
+
+
+    // Download a TikTok video temporarily, then select representative frames
+    // with Android's built-in decoder. No FFmpeg binary or external service.
+    private void processTikTokVideo(String address) {
+        executor.execute(() -> {
+            File videoFile = null;
+            MediaMetadataRetriever retriever = new MediaMetadataRetriever();
+            List<File> frames = new ArrayList<>();
+            try {
+                URL videoUrl = new URL(address);
+                HttpURLConnection connection = (HttpURLConnection) videoUrl.openConnection();
+                connection.setConnectTimeout(15000);
+                connection.setReadTimeout(30000);
+                connection.setInstanceFollowRedirects(true);
+                connection.setRequestProperty("User-Agent",
+                    "Mozilla/5.0 (Linux; Android 15) AppleWebKit/537.36 Chrome/131.0 Mobile Safari/537.36");
+                connection.connect();
+                int responseCode = connection.getResponseCode();
+                if (responseCode < 200 || responseCode >= 300) {
+                    throw new Exception("تعذر تنزيل الفيديو (HTTP " + responseCode + ")");
+                }
+                long contentLength = connection.getContentLengthLong();
+                if (contentLength > 100L * 1024L * 1024L) {
+                    connection.disconnect();
+                    throw new Exception("حجم الفيديو أكبر من الحد المؤقت المسموح (100MB).");
+                }
+                File videoFolder = new File(getCacheDir(), "tiktok");
+                if (!videoFolder.exists() && !videoFolder.mkdirs()) {
+                    connection.disconnect();
+                    throw new Exception("تعذر إنشاء مجلد الفيديو المؤقت.");
+                }
+                videoFile = new File(videoFolder, "source-" + System.currentTimeMillis() + ".mp4");
+                long total = 0;
+                try (InputStream input = connection.getInputStream();
+                     FileOutputStream output = new FileOutputStream(videoFile)) {
+                    byte[] buffer = new byte[32768];
+                    int count;
+                    while ((count = input.read(buffer)) != -1) {
+                        total += count;
+                        if (total > 100L * 1024L * 1024L) {
+                            throw new Exception("تجاوز الفيديو حد 100MB.");
+                        }
+                        output.write(buffer, 0, count);
+                    }
+                } finally {
+                    connection.disconnect();
+                }
+
+                retriever.setDataSource(videoFile.getAbsolutePath());
+                String durationValue = retriever.extractMetadata(
+                    MediaMetadataRetriever.METADATA_KEY_DURATION);
+                long durationMs = durationValue == null ? 0 : Long.parseLong(durationValue);
+                if (durationMs < 500) throw new Exception("تعذر قراءة مدة الفيديو.");
+
+                File imageFolder = new File(getCacheDir(), "images");
+                if (!imageFolder.exists() && !imageFolder.mkdirs()) {
+                    throw new Exception("تعذر إنشاء مجلد الصور المؤقت.");
+                }
+                Bitmap previous = null;
+                int candidateCount = 10;
+                for (int i = 0; i < candidateCount; i++) {
+                    long positionMs = Math.max(0, Math.min(durationMs - 1,
+                        (long) (durationMs * (0.06 + 0.88 * i / (candidateCount - 1.0)))));
+                    Bitmap frame = retriever.getFrameAtTime(
+                        positionMs * 1000L, MediaMetadataRetriever.OPTION_CLOSEST_SYNC);
+                    if (frame == null) continue;
+                    if (frame.getWidth() < 160 || frame.getHeight() < 160
+                            || !isUsefulFrame(frame)
+                            || (previous != null && isSimilarFrame(previous, frame))) {
+                        frame.recycle();
+                        continue;
+                    }
+                    File frameFile = new File(imageFolder,
+                        "tiktok-frame-" + System.currentTimeMillis() + "-" + i + ".jpg");
+                    try (FileOutputStream output = new FileOutputStream(frameFile)) {
+                        frame.compress(Bitmap.CompressFormat.JPEG, 92, output);
+                    }
+                    frames.add(frameFile);
+                    if (previous != null && !previous.isRecycled()) previous.recycle();
+                    previous = frame;
+                    if (frames.size() >= 8) break;
+                }
+                if (previous != null && !previous.isRecycled()) previous.recycle();
+                if (frames.isEmpty()) {
+                    throw new Exception("لم نعثر على لقطات واضحة ومختلفة داخل الفيديو.");
+                }
+                List<File> readyFrames = new ArrayList<>(frames);
+                runOnUiThread(() -> {
+                    progress.setVisibility(View.GONE);
+                    status.setText("تم استخراج " + readyFrames.size()
+                        + " لقطات ذكية من الفيديو. اضغط على لقطة لإرسالها إلى Nezzer.");
+                    showLocalFrames(readyFrames);
+                });
+            } catch (Exception e) {
+                for (File frame : frames) {
+                    try { frame.delete(); } catch (Exception ignored) {}
+                }
+                runOnUiThread(() -> {
+                    progress.setVisibility(View.GONE);
+                    status.setText("تعذر استخراج لقطات الفيديو: " + e.getMessage());
+                });
+            } finally {
+                try { retriever.release(); } catch (Exception ignored) {}
+                if (videoFile != null) {
+                    try { videoFile.delete(); } catch (Exception ignored) {}
+                }
+            }
+        });
+    }
+
+    // Reject near-black, near-white and visually flat frames.
+    private boolean isUsefulFrame(Bitmap bitmap) {
+        Bitmap small = Bitmap.createScaledBitmap(bitmap, 32, 32, true);
+        int[] pixels = new int[32 * 32];
+        small.getPixels(pixels, 0, 32, 0, 0, 32, 32);
+        if (small != bitmap) small.recycle();
+        double sum = 0, sumSq = 0, edges = 0;
+        for (int y = 0; y < 32; y++) {
+            for (int x = 0; x < 32; x++) {
+                int color = pixels[y * 32 + x];
+                double gray = 0.299 * Color.red(color)
+                    + 0.587 * Color.green(color) + 0.114 * Color.blue(color);
+                sum += gray;
+                sumSq += gray * gray;
+                if (x > 0) {
+                    int left = pixels[y * 32 + x - 1];
+                    double leftGray = 0.299 * Color.red(left)
+                        + 0.587 * Color.green(left) + 0.114 * Color.blue(left);
+                    edges += Math.abs(gray - leftGray);
+                }
+                if (y > 0) {
+                    int above = pixels[(y - 1) * 32 + x];
+                    double aboveGray = 0.299 * Color.red(above)
+                        + 0.587 * Color.green(above) + 0.114 * Color.blue(above);
+                    edges += Math.abs(gray - aboveGray);
+                }
+            }
+        }
+        double mean = sum / pixels.length;
+        double variance = sumSq / pixels.length - mean * mean;
+        double edgeMean = edges / (32 * 32 * 2);
+        return mean > 18 && mean < 246 && variance > 35 && edgeMean > 2.0;
+    }
+
+    private boolean isSimilarFrame(Bitmap first, Bitmap second) {
+        Bitmap a = Bitmap.createScaledBitmap(first, 8, 8, true);
+        Bitmap b = Bitmap.createScaledBitmap(second, 8, 8, true);
+        int[] pa = new int[64], pb = new int[64];
+        a.getPixels(pa, 0, 8, 0, 0, 8, 8);
+        b.getPixels(pb, 0, 8, 0, 0, 8, 8);
+        if (a != first) a.recycle();
+        if (b != second) b.recycle();
+        double difference = 0;
+        for (int i = 0; i < 64; i++) {
+            int ga = (int) (0.299 * Color.red(pa[i]) + 0.587 * Color.green(pa[i]) + 0.114 * Color.blue(pa[i]));
+            int gb = (int) (0.299 * Color.red(pb[i]) + 0.587 * Color.green(pb[i]) + 0.114 * Color.blue(pb[i]));
+            difference += Math.abs(ga - gb);
+        }
+        return difference / 64.0 < 6.0;
+    }
+
+    private void showLocalFrames(List<File> frames) {
+        grid.removeAllViews();
+        for (File frame : frames) {
+            ImageView image = new ImageView(this);
+            image.setBackgroundColor(Color.rgb(230, 233, 239));
+            image.setScaleType(ImageView.ScaleType.CENTER_CROP);
+            GridLayout.LayoutParams params = new GridLayout.LayoutParams();
+            params.width = dp(104);
+            params.height = dp(116);
+            params.setMargins(dp(3), dp(3), dp(3), dp(3));
+            grid.addView(image, params);
+            Bitmap bitmap = BitmapFactory.decodeFile(frame.getAbsolutePath());
+            if (bitmap != null) image.setImageBitmap(bitmap);
+            image.setOnClickListener(v -> sendLocalFrame(frame));
+        }
+    }
+
+    private void sendLocalFrame(File frame) {
+        try {
+            Uri uri = FileProvider.getUriForFile(
+                this, getPackageName() + ".provider", frame);
+            sendToNezzer(uri);
+        } catch (Exception e) {
+            status.setText("تعذر تجهيز اللقطة: " + e.getMessage());
         }
     }
 
