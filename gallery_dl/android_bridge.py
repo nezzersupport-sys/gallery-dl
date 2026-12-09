@@ -522,6 +522,37 @@ def extract(url):
                 diagnostics=diagnostics,
             )
 
+    # Shared Facebook group links can resolve to the group landing URL instead
+    # of a supported post permalink. Extract large content photos from the fetched
+    # group HTML before passing that unsupported URL to gallery-dl.
+    try:
+        from urllib.parse import urlparse
+        group_parts = urlparse(url)
+        is_group_landing = (
+            (group_parts.hostname or "").lower().endswith("facebook.com")
+            and bool(__import__("re").match(
+                r"^/groups/\\d+/?$", group_parts.path, __import__("re").I
+            ))
+            and "facebook.com/share/" in diagnostics.get("input_url", "").lower()
+        )
+        if is_group_landing and facebook_page_html:
+            group_candidates = _facebook_page_image_urls(facebook_page_html)
+            diagnostics["facebook_group_images_before_filter"] = len(group_candidates)
+            diagnostics["facebook_group_image_samples"] = group_candidates[:8]
+            group_images, group_filter = _facebook_large_image_urls(group_candidates)
+            diagnostics["facebook_group_images_after_filter"] = len(group_images)
+            diagnostics["facebook_group_image_filter"] = group_filter
+            diagnostics["extraction_method"] = "facebook_shared_group_post_images"
+            if group_images:
+                return _result(urls=group_images, diagnostics=diagnostics)
+            diagnostics["facebook_group_fallback_error"] = (
+                "No large Facebook content photos were exposed in the group page HTML"
+            )
+    except Exception as group_error:
+        diagnostics["facebook_group_fallback_error"] = "{}: {}".format(
+            type(group_error).__name__, group_error
+        )
+
     # Facebook Marketplace listings are not supported by gallery-dl.
     # Read the listing page directly and return only large content-photo renditions.
     try:
