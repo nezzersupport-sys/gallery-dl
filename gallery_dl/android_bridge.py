@@ -489,7 +489,7 @@ def extract(url):
                     diagnostics["facebook_images_after_filter"] = len(fallback_images)
                     diagnostics["facebook_image_filter"] = "all_large_renditions_by_url_dimensions"
                     diagnostics["facebook_image_dimension_filter"] = filter_stats
-                                        return _result(urls=fallback_images, diagnostics=diagnostics)
+                    return _result(urls=fallback_images, diagnostics=diagnostics)
                 diagnostics["facebook_fallback_error"] = "No Facebook CDN image found in canonical post HTML"
                 diagnostics["facebook_photo_marker_count"] = facebook_page_html.count('"__isMedia":"Photo"')
                 diagnostics["facebook_page_has_fbcdn"] = ("fbcdn.net" in facebook_page_html or "fbsbx.com" in facebook_page_html)
