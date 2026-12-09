@@ -309,6 +309,28 @@ def extract(url):
             diagnostics["http_status"] = response.status_code
             diagnostics["content_type"] = response.headers.get("Content-Type", "")
             diagnostics["redirect_chain"] = [item.url for item in response.history]
+
+            # Facebook may redirect a public share URL through the post URL
+            # and then force an unauthenticated visitor to login_via/login.
+            # Recover the post URL from the redirect history before using the
+            # final login URL as input to gallery-dl.
+            if "facebook.com" in url.lower():
+                from urllib.parse import urlsplit, urlunsplit
+                for history_response in response.history:
+                    history_parts = urlsplit(history_response.url)
+                    history_path = history_parts.path.lower()
+                    if ("/posts/" in history_path
+                            or "/permalink/" in history_path
+                            or "/photo.php" in history_path
+                            or "/photos/" in history_path):
+                        clean_host = "www.facebook.com"
+                        diagnostics["resolved_url"] = urlunsplit((
+                            "https", clean_host, history_parts.path,
+                            history_parts.query, ""
+                        ))
+                        diagnostics["facebook_resolution"] = "redirect_chain_post_url"
+                        break
+
             if "text" in diagnostics["content_type"].lower() or "html" in diagnostics["content_type"].lower():
                 import re
                 from html import unescape
