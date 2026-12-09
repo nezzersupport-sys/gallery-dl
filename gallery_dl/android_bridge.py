@@ -77,7 +77,7 @@ def _facebook_page_structure_probe(page):
     import re
 
     source = page or ""
-    url_pattern = re.compile(r"https?:\\?/\\?/[^\\s\\"'<>]*?fbcdn\\.net[^\\s\\"'<>]*", re.I)
+    url_pattern = re.compile(r'https.{0,8}?fbcdn\\.net[^\\s]*', re.I)
     url_matches = list(url_pattern.finditer(source))
     counts = {
         "facebook_is_media_token_count": source.count("__isMedia"),
@@ -125,6 +125,8 @@ def _facebook_page_structure_probe(page):
             })
     counts["facebook_media_keyword_samples"] = keyword_samples
     return counts
+
+
 def _facebook_og_image_urls(page):
     """Return public Facebook CDN images advertised by Open Graph metadata."""
     from html.parser import HTMLParser
