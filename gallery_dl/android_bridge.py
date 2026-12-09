@@ -71,6 +71,31 @@ def _facebook_page_image_urls(page):
 _facebook_page_image_urls.last_attachment_id = ""
 _facebook_page_image_urls.last_reason = ""
 
+
+def _facebook_page_structure_probe(page):
+    """Return compact clues about Facebook's embedded media representation."""
+    import re
+
+    source = page or ""
+    counts = {
+        "facebook_is_media_token_count": source.count("__isMedia"),
+        "facebook_photo_word_count": len(re.findall(r"Photo", source, re.I)),
+        "facebook_escaped_is_media_count": source.count(r"\\"__isMedia\\""),
+        "facebook_html_entity_is_media_count": source.count("&quot;__isMedia&quot;"),
+        "facebook_fbcdn_url_count": len(re.findall(r"https?[^\\s\\\"']*fbcdn\\.net", source, re.I)),
+    }
+    positions = []
+    for token in ("__isMedia", "&quot;__isMedia&quot;", "fbcdn.net"):
+        position = source.find(token)
+        if position >= 0 and all(abs(position - old) > 250 for old in positions):
+            positions.append(position)
+    snippets = []
+    for position in positions[:3]:
+        snippet = re.sub(r"\\s+", " ", source[max(0, position - 260):position + 520])
+        snippets.append(snippet[:800])
+    counts["facebook_structure_samples"] = snippets
+    return counts
+
 def _facebook_og_image_urls(page):
     """Return public Facebook CDN images advertised by Open Graph metadata."""
     from html.parser import HTMLParser
@@ -319,6 +344,7 @@ def extract(url):
                 diagnostics["facebook_fallback_error"] = _facebook_page_image_urls.last_reason or "No Facebook CDN image found in canonical post HTML"
                 diagnostics["facebook_photo_marker_count"] = facebook_page_html.count('"__isMedia":"Photo"')
                 diagnostics["facebook_page_has_fbcdn"] = ("fbcdn.net" in facebook_page_html or "fbsbx.com" in facebook_page_html)
+                diagnostics.update(_facebook_page_structure_probe(facebook_page_html))
             return _result(error=message, code=code, diagnostics=diagnostics)
 
         return _result(urls=found, code=code, diagnostics=diagnostics)
@@ -339,6 +365,7 @@ def extract(url):
                 diagnostics["facebook_fallback_error"] = _facebook_page_image_urls.last_reason or "No valid URL in first Photo media attachment"
                 diagnostics["facebook_photo_marker_count"] = facebook_page_html.count('"__isMedia":"Photo"')
                 diagnostics["facebook_page_has_fbcdn"] = ("fbcdn.net" in facebook_page_html or "fbsbx.com" in facebook_page_html)
+                diagnostics.update(_facebook_page_structure_probe(facebook_page_html))
             except Exception as fallback_exc:
                 diagnostics["facebook_fallback_error"] = "{}: {}".format(
                     type(fallback_exc).__name__, fallback_exc
