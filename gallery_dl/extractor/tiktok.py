@@ -379,7 +379,7 @@ class TiktokExtractor(Extractor):
     def _extract_covers(self, post, type):
         media = post[type]
 
-        for cover_id in ("thumbnail", "cover", "originCover", "dynamicCover"):
+        for cover_id in ("originCover", "cover", "dynamicCover", "thumbnail"):
             if url := media.get(cover_id):
                 text.nameext_from_url(url, post)
                 post.update({
