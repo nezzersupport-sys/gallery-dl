@@ -74,13 +74,16 @@ def _facebook_page_image_urls(page):
             result.append(value)
     return result[:30]
 
-def _facebook_images_over_100kb(urls):
-    """Keep images over 100 KiB; preserve candidates if Facebook hides file sizes."""
-    from concurrent.futures import ThreadPoolExecutor
-    import re
-    from urllib.parse import urlparse
+def _facebook_large_image_urls(urls, min_side=600):
+    """Keep all Facebook images whose URL exposes large rendition dimensions.
 
-    minimum_size = 100 * 1024
+    This is a URL-metadata filter only: it performs no HEAD/GET requests.
+    Facebook commonly encodes rendition dimensions as s720x720/p720x720 or
+    width/height query parameters.
+    """
+    import re
+    from urllib.parse import urlparse, parse_qs
+
     candidates = []
     seen = set()
     for value in urls or []:
@@ -89,74 +92,44 @@ def _facebook_images_over_100kb(urls):
         seen.add(value)
         parsed = urlparse(value)
         host = (parsed.hostname or "").lower()
-        if (parsed.scheme in ("http", "https")
-                and (host.endswith("fbcdn.net") or host.endswith("fbsbx.com"))):
-            candidates.append(value)
+        if (parsed.scheme not in ("http", "https")
+                or not (host.endswith("fbcdn.net") or host.endswith("fbsbx.com"))):
+            continue
 
-    def inspect(value):
-        size = 0
-        # HEAD is cheapest. Do not require Content-Type: some Facebook CDN
-        # responses omit it even when Content-Length is present.
-        try:
-            response = requests.head(
-                value, allow_redirects=True, timeout=(3, 5)
-            )
-            try:
-                size = int(response.headers.get("Content-Length") or 0)
-            finally:
-                response.close()
-        except Exception:
-            pass
+        widths = []
+        heights = []
+        query = parse_qs(parsed.query)
+        for key in ("width", "w", "maxwidth"):
+            for raw in query.get(key, []):
+                match = re.search(r"\\d+", raw)
+                if match:
+                    widths.append(int(match.group(0)))
+        for key in ("height", "h", "maxheight"):
+            for raw in query.get(key, []):
+                match = re.search(r"\\d+", raw)
+                if match:
+                    heights.append(int(match.group(0)))
 
-        # Some Facebook CDN endpoints reject HEAD or omit its length.
-        # A one-byte range can expose the total in Content-Range.
-        if size <= 0:
-            try:
-                response = requests.get(
-                    value, headers={"Range": "bytes=0-0"},
-                    allow_redirects=True, stream=True, timeout=(3, 6)
-                )
-                try:
-                    content_range = response.headers.get("Content-Range") or ""
-                    match = re.search(r"/(\\d+)$", content_range)
-                    if match:
-                        size = int(match.group(1))
-                    elif response.status_code == 200:
-                        # If Range is ignored, Content-Length may describe
-                        # the complete response. Close without consuming it.
-                        size = int(response.headers.get("Content-Length") or 0)
-                finally:
-                    response.close()
-            except Exception:
-                pass
-        return (size, value)
+        # Facebook CDN rendition names: s720x720, p720x720,
+        # c0.0.720.720a, and variants embedded in transformation strings.
+        for match in re.finditer(r"(?:^|[_-])(?:s|p)(\\d{2,5})x(\\d{2,5})(?=$|[_?&.])", value, re.I):
+            widths.append(int(match.group(1)))
+            heights.append(int(match.group(2)))
+        for match in re.finditer(r"(?:^|[_-])c\\d+(?:\\.\\d+){1,3}\\.(\\d{2,5})\\.(\\d{2,5})", value, re.I):
+            widths.append(int(match.group(1)))
+            heights.append(int(match.group(2)))
 
-    if not candidates:
-        return [], {"measured": 0, "qualified": 0, "unknown": 0, "fallback": False}
+        width = max(widths or [0])
+        height = max(heights or [0])
+        if width >= min_side and height >= min_side:
+            candidates.append((width * height, value))
 
-    with ThreadPoolExecutor(max_workers=6) as pool:
-        inspected = list(pool.map(inspect, candidates[:60]))
-
-    qualified = [
-        value for size, value in sorted(
-            inspected, key=lambda item: item[0], reverse=True
-        ) if size > minimum_size
-    ]
-    measured = sum(1 for size, _ in inspected if size > 0)
-    unknown = len(inspected) - measured
-
-    # Never return an empty result solely because Facebook blocked size
-    # inspection. In that case retain the original extracted image URLs;
-    # diagnostics make clear that the 100 KiB rule could not be verified.
-    if not qualified and measured == 0:
-        return candidates, {
-            "measured": 0, "qualified": 0, "unknown": unknown,
-            "fallback": True,
-        }
-
-    return qualified, {
-        "measured": measured, "qualified": len(qualified),
-        "unknown": unknown, "fallback": False,
+    candidates.sort(key=lambda item: item[0], reverse=True)
+    return [value for _, value in candidates], {
+        "method": "url_dimensions_only",
+        "minimum_side_px": min_side,
+        "matched": len(candidates),
+        "network_size_checks": 0,
     }
 
 def _facebook_page_structure_probe(page):
@@ -485,25 +458,21 @@ def extract(url):
                     diagnostics["facebook_fallback_reason"] = "gallery-dl KeyError: fbid"
                     diagnostics["facebook_fallback_images"] = len(fallback_images)
                     diagnostics["facebook_images_before_filter"] = len(fallback_images)
-                    fallback_images, filter_stats = _facebook_images_over_100kb(fallback_images)
+                    fallback_images, filter_stats = _facebook_large_image_urls(fallback_images)
                     diagnostics["facebook_images_after_filter"] = len(fallback_images)
-                    diagnostics["facebook_image_filter"] = "all_images_over_100kb"
-                    diagnostics["facebook_image_size_checks"] = filter_stats
-                    if filter_stats["fallback"]:
-                        diagnostics["facebook_image_filter_fallback"] = "size_unavailable_preserved_candidates"
-                    return _result(urls=fallback_images, diagnostics=diagnostics)
+                    diagnostics["facebook_image_filter"] = "all_large_renditions_by_url_dimensions"
+                    diagnostics["facebook_image_dimension_filter"] = filter_stats
+                                        return _result(urls=fallback_images, diagnostics=diagnostics)
                 diagnostics["facebook_fallback_error"] = "No Facebook CDN image found in canonical post HTML"
             return _result(error=message, code=code, diagnostics=diagnostics)
 
         if "facebook.com" in url.lower() and len(found) > 1:
             diagnostics["facebook_images_before_filter"] = len(found)
-            found, filter_stats = _facebook_images_over_100kb(found)
+            found, filter_stats = _facebook_large_image_urls(found)
             diagnostics["facebook_images_after_filter"] = len(found)
-            diagnostics["facebook_image_filter"] = "all_images_over_100kb"
-            diagnostics["facebook_image_size_checks"] = filter_stats
-            if filter_stats["fallback"]:
-                diagnostics["facebook_image_filter_fallback"] = "size_unavailable_preserved_candidates"
-        return _result(urls=found, code=code, diagnostics=diagnostics)
+            diagnostics["facebook_image_filter"] = "all_large_renditions_by_url_dimensions"
+            diagnostics["facebook_image_dimension_filter"] = filter_stats
+                    return _result(urls=found, code=code, diagnostics=diagnostics)
     except BaseException as exc:
         diagnostics["exception_type"] = type(exc).__name__
 
@@ -516,13 +485,11 @@ def extract(url):
                     diagnostics["facebook_fallback_reason"] = "gallery-dl KeyError: fbid"
                     diagnostics["facebook_fallback_images"] = len(fallback_images)
                     diagnostics["facebook_images_before_filter"] = len(fallback_images)
-                    fallback_images, filter_stats = _facebook_images_over_100kb(fallback_images)
+                    fallback_images, filter_stats = _facebook_large_image_urls(fallback_images)
                     diagnostics["facebook_images_after_filter"] = len(fallback_images)
-                    diagnostics["facebook_image_filter"] = "all_images_over_100kb"
-                    diagnostics["facebook_image_size_checks"] = filter_stats
-                    if filter_stats["fallback"]:
-                        diagnostics["facebook_image_filter_fallback"] = "size_unavailable_preserved_candidates"
-                    return _result(urls=fallback_images, diagnostics=diagnostics)
+                    diagnostics["facebook_image_filter"] = "all_large_renditions_by_url_dimensions"
+                    diagnostics["facebook_image_dimension_filter"] = filter_stats
+                                        return _result(urls=fallback_images, diagnostics=diagnostics)
                 diagnostics["facebook_fallback_error"] = "No Facebook CDN image found in canonical post HTML"
                 diagnostics["facebook_photo_marker_count"] = facebook_page_html.count('"__isMedia":"Photo"')
                 diagnostics["facebook_page_has_fbcdn"] = ("fbcdn.net" in facebook_page_html or "fbsbx.com" in facebook_page_html)
