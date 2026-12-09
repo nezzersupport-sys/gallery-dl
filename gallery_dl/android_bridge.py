@@ -87,7 +87,7 @@ def _facebook_largest_image_urls(urls):
         for key in ("width", "w", "height", "h"):
             values = query.get(key, [])
             if values:
-                match = re.search(r"\\d+", values[0])
+                match = re.search(r"\d+", values[0])
                 if match:
                     number = int(match.group(0))
                     if key in ("width", "w"):
@@ -95,7 +95,7 @@ def _facebook_largest_image_urls(urls):
                     else:
                         height = max(height, number)
         # Facebook often encodes resized variants in stp/path tokens.
-        match = re.search(r"(?:^|[_-])(?:s|p)(\\d{2,5})x(\\d{2,5})", value, re.I)
+        match = re.search(r"(?:^|[_-])(?:s|p)(\d{2,5})x(\d{2,5})", value, re.I)
         if match:
             width = max(width, int(match.group(1)))
             height = max(height, int(match.group(2)))
@@ -425,8 +425,6 @@ def extract(url):
                     diagnostics["extraction_method"] = "facebook_first_photo_media_attachment"
                     diagnostics["facebook_fallback_reason"] = "gallery-dl KeyError: fbid"
                     diagnostics["facebook_fallback_images"] = len(fallback_images)
-                    diagnostics["facebook_attachment_id"] = _facebook_page_image_urls.last_attachment_id
-                    diagnostics["facebook_attachment_source"] = "__isMedia:Photo"
                     diagnostics["facebook_images_before_filter"] = len(fallback_images)
                     fallback_images = _facebook_largest_image_urls(fallback_images)
                     diagnostics["facebook_images_after_filter"] = len(fallback_images)
@@ -452,13 +450,15 @@ def extract(url):
             try:
                 fallback_images = _facebook_page_image_urls(facebook_page_html)
                 if fallback_images:
-                    diagnostics["extraction_method"] = "facebook_first_photo_media_attachment"
+                    diagnostics["extraction_method"] = "facebook_page_html_image_fallback"
                     diagnostics["facebook_fallback_reason"] = "gallery-dl KeyError: fbid"
                     diagnostics["facebook_fallback_images"] = len(fallback_images)
-                    diagnostics["facebook_attachment_id"] = _facebook_page_image_urls.last_attachment_id
-                    diagnostics["facebook_attachment_source"] = "__isMedia:Photo"
+                    diagnostics["facebook_images_before_filter"] = len(fallback_images)
+                    fallback_images = _facebook_largest_image_urls(fallback_images)
+                    diagnostics["facebook_images_after_filter"] = len(fallback_images)
+                    diagnostics["facebook_image_filter"] = "largest_pixel_area_then_file_size"
                     return _result(urls=fallback_images, diagnostics=diagnostics)
-                diagnostics["facebook_fallback_error"] = _facebook_page_image_urls.last_reason or "No valid URL in first Photo media attachment"
+                diagnostics["facebook_fallback_error"] = "No Facebook CDN image found in canonical post HTML"
                 diagnostics["facebook_photo_marker_count"] = facebook_page_html.count('"__isMedia":"Photo"')
                 diagnostics["facebook_page_has_fbcdn"] = ("fbcdn.net" in facebook_page_html or "fbsbx.com" in facebook_page_html)
                 diagnostics.update(_facebook_page_structure_probe(facebook_page_html))
