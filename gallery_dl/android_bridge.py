@@ -462,7 +462,7 @@ def extract(url):
                     diagnostics["facebook_images_after_filter"] = len(fallback_images)
                     diagnostics["facebook_image_filter"] = "all_large_renditions_by_url_dimensions"
                     diagnostics["facebook_image_dimension_filter"] = filter_stats
-                                        return _result(urls=fallback_images, diagnostics=diagnostics)
+                    return _result(urls=fallback_images, diagnostics=diagnostics)
                 diagnostics["facebook_fallback_error"] = "No Facebook CDN image found in canonical post HTML"
             return _result(error=message, code=code, diagnostics=diagnostics)
 
@@ -472,7 +472,7 @@ def extract(url):
             diagnostics["facebook_images_after_filter"] = len(found)
             diagnostics["facebook_image_filter"] = "all_large_renditions_by_url_dimensions"
             diagnostics["facebook_image_dimension_filter"] = filter_stats
-                    return _result(urls=found, code=code, diagnostics=diagnostics)
+            return _result(urls=found, code=code, diagnostics=diagnostics)
     except BaseException as exc:
         diagnostics["exception_type"] = type(exc).__name__
 
