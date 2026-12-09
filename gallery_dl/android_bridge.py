@@ -70,23 +70,33 @@ def extract(url):
                 if match:
                     diagnostics["page_title"] = re.sub(r"\s+", " ", match.group(1)).strip()[:180]
 
-                # Facebook share links may return an HTML page without an HTTP
-                # redirect. In that case use its canonical/Open Graph post URL.
+                # Facebook /share/p/ and /share/r/ may return an HTML page
+                # without a redirect. Parse HTML attributes independent of order.
                 if "facebook.com/share/" in url.lower() and "/share/" in urlparse(response.url).path.lower():
-                    candidates = re.findall(
-                        r'<(?:link|meta)[^>]*(?:rel=["\']canonical["\'][^>]*href=["\']([^"\']+)'
-                        r'|property=["\']og:url["\'][^>]*content=["\']([^"\']+))',
-                        page, re.I
-                    )
-                    for pair in candidates:
-                        candidate = unescape(next((value for value in pair if value), "")).strip()
-                        candidate = urljoin(response.url, candidate)
+                    from html.parser import HTMLParser
+
+                    class _FacebookMetaParser(HTMLParser):
+                        def __init__(self):
+                            super().__init__()
+                            self.candidates = []
+
+                        def handle_starttag(self, tag, attrs):
+                            values = {key.lower(): value for key, value in attrs if key}
+                            if tag.lower() == "link" and "canonical" in (values.get("rel") or "").lower().split():
+                                self.candidates.append(values.get("href", ""))
+                            if tag.lower() == "meta" and (values.get("property") or "").lower() == "og:url":
+                                self.candidates.append(values.get("content", ""))
+
+                    parser = _FacebookMetaParser()
+                    parser.feed(page)
+                    for raw_candidate in parser.candidates:
+                        candidate = urljoin(response.url, unescape(raw_candidate or "").strip())
                         parts = urlparse(candidate)
                         if (parts.scheme in ("http", "https")
                                 and (parts.hostname or "").lower().endswith("facebook.com")
                                 and "/share/" not in parts.path.lower()):
                             diagnostics["resolved_url"] = candidate
-                            diagnostics["facebook_resolution"] = "html_canonical"
+                            diagnostics["facebook_resolution"] = "html_canonical_or_og_url"
                             break
             url = diagnostics["resolved_url"]
             response.close()
