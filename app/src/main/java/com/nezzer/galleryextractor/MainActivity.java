@@ -245,6 +245,7 @@ public class MainActivity extends Activity {
             File videoFile = null;
             MediaMetadataRetriever retriever = new MediaMetadataRetriever();
             List<File> frames = new ArrayList<>();
+            JSONObject videoDiagnostics = new JSONObject();
             try {
                 URL videoUrl = new URL(address);
                 HttpURLConnection connection = (HttpURLConnection) videoUrl.openConnection();
@@ -260,6 +261,13 @@ public class MainActivity extends Activity {
                 connection.setRequestProperty("Accept-Encoding", "identity");
                 connection.connect();
                 int responseCode = connection.getResponseCode();
+                String responseType = connection.getContentType();
+                String finalVideoUrl = connection.getURL().toString();
+                videoDiagnostics.put("download_http_status", responseCode);
+                videoDiagnostics.put("download_content_type", responseType == null ? "" : responseType);
+                videoDiagnostics.put("download_final_url_host",
+                    new URL(finalVideoUrl).getHost());
+                videoDiagnostics.put("download_content_length_header", connection.getContentLengthLong());
                 if (responseCode < 200 || responseCode >= 300) {
                     throw new Exception("تعذر تنزيل الفيديو (HTTP " + responseCode + ")");
                 }
@@ -290,7 +298,31 @@ public class MainActivity extends Activity {
                     connection.disconnect();
                 }
 
+                videoDiagnostics.put("downloaded_bytes", total);
+                byte[] signature = new byte[16];
+                int signatureLength = 0;
+                try (InputStream check = new java.io.FileInputStream(videoFile)) {
+                    signatureLength = check.read(signature);
+                }
+                StringBuilder signatureHex = new StringBuilder();
+                for (int i = 0; i < Math.max(0, signatureLength); i++) {
+                    if (i > 0) signatureHex.append(' ');
+                    signatureHex.append(String.format(java.util.Locale.US, "%02x", signature[i] & 0xff));
+                }
+                videoDiagnostics.put("file_header_hex", signatureHex.toString());
+                boolean hasMp4Ftyp = signatureLength >= 8
+                    && signature[4] == 'f' && signature[5] == 't'
+                    && signature[6] == 'y' && signature[7] == 'p';
+                videoDiagnostics.put("mp4_ftyp_signature", hasMp4Ftyp);
+                if (total < 1024) {
+                    throw new Exception("الملف الذي أعاده TikTok صغير جداً (" + total + " بايت)، وليس فيديو كاملاً.");
+                }
+                if (!hasMp4Ftyp) {
+                    throw new Exception("الاستجابة التي نُزّلت ليست ملف MP4 صالحاً؛ راجع تقرير التشخيص لمعرفة نوعها وبداية محتواها.");
+                }
+
                 retriever.setDataSource(videoFile.getAbsolutePath());
+                videoDiagnostics.put("media_retriever", "setDataSource_ok");
                 String durationValue = retriever.extractMetadata(
                     MediaMetadataRetriever.METADATA_KEY_DURATION);
                 long durationMs = durationValue == null ? 0 : Long.parseLong(durationValue);
@@ -339,9 +371,25 @@ public class MainActivity extends Activity {
                 for (File frame : frames) {
                     try { frame.delete(); } catch (Exception ignored) {}
                 }
+                try {
+                    videoDiagnostics.put("media_retriever_error", e.getClass().getName() + ": " + e.getMessage());
+                    videoDiagnostics.put("video_file_exists", videoFile != null && videoFile.exists());
+                    videoDiagnostics.put("video_file_size_after_error",
+                        videoFile != null && videoFile.exists() ? videoFile.length() : 0);
+                    JSONObject report = new JSONObject();
+                    report.put("input", linkInput.getText().toString().trim());
+                    report.put("error", e.getMessage() == null ? e.getClass().getName() : e.getMessage());
+                    report.put("diagnostics", videoDiagnostics);
+                    lastReport = report.toString(2);
+                } catch (Exception ignored) {
+                    lastReport = "TikTok video processing error: " + e;
+                }
                 runOnUiThread(() -> {
                     progress.setVisibility(View.GONE);
-                    status.setText("تعذر استخراج لقطات الفيديو: " + e.getMessage());
+                    copyReportButton.setText("نسخ تقرير التشخيص");
+                    copyReportButton.setVisibility(View.VISIBLE);
+                    status.setText("تعذر استخراج لقطات الفيديو: " + e.getMessage()
+                        + "\\nانسخ تقرير التشخيص وأرسله لتحديد سبب المشكلة.");
                 });
             } finally {
                 try { retriever.release(); } catch (Exception ignored) {}
