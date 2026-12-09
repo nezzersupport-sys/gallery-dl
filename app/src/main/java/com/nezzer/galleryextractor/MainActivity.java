@@ -170,6 +170,8 @@ public class MainActivity extends Activity {
                     }
                 }
                 JSONArray videoArray = payload.optJSONArray("videos");
+                JSONObject videoHeaders = payload.optJSONObject("video_headers");
+                if (videoHeaders == null) videoHeaders = new JSONObject();
                 List<String> videoUrls = new ArrayList<>();
                 if (videoArray != null) {
                     for (int i = 0; i < videoArray.length(); i++) {
@@ -193,7 +195,7 @@ public class MainActivity extends Activity {
                         copyReportButton.setText("نسخ تقرير التشخيص");
                         copyReportButton.setVisibility(View.VISIBLE);
                         status.setText("تم العثور على فيديو. جارٍ استخراج اللقطات الذكية منه...");
-                        processTikTokVideo(videoUrls);
+                        processTikTokVideo(videoUrls, videoHeaders);
                         return;
                     }
                     if (urls.isEmpty()) {
@@ -240,7 +242,7 @@ public class MainActivity extends Activity {
 
     // Download a TikTok video temporarily, then select representative frames
     // with Android's built-in decoder. No FFmpeg binary or external service.
-    private void processTikTokVideo(List<String> addresses) {
+    private void processTikTokVideo(List<String> addresses, JSONObject videoHeaders) {
         final String inputLink = linkInput.getText().toString().trim();
         executor.execute(() -> {
             File videoFile = null;
@@ -271,6 +273,16 @@ public class MainActivity extends Activity {
                         connection.setRequestProperty("Referer", "https://www.tiktok.com/");
                         connection.setRequestProperty("Accept", "*/*");
                         connection.setRequestProperty("Accept-Encoding", "identity");
+                        java.util.Iterator<String> headerNames = videoHeaders.keys();
+                        while (headerNames.hasNext()) {
+                            String headerName = headerNames.next();
+                            String headerValue = videoHeaders.optString(headerName, "");
+                            if (!headerValue.isEmpty()
+                                    && !headerName.equalsIgnoreCase("Host")
+                                    && !headerName.equalsIgnoreCase("Content-Length")) {
+                                connection.setRequestProperty(headerName, headerValue);
+                            }
+                        }
                         connection.connect();
                         int responseCode = connection.getResponseCode();
                         String responseType = connection.getContentType();
