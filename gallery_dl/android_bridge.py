@@ -208,6 +208,53 @@ def _facebook_page_structure_probe(page):
     return counts
 
 
+
+def _facebook_video_thumbnail_urls(page):
+    """Extract only explicit video preview/poster images from Facebook HTML."""
+    from html.parser import HTMLParser
+    from html import unescape
+    from urllib.parse import urlparse
+    import re
+
+    class _VideoPreviewParser(HTMLParser):
+        def __init__(self):
+            super().__init__()
+            self.images = []
+
+        def add(self, value):
+            value = unescape((value or "").replace("\\\\/", "/").strip())
+            if value.startswith("//"):
+                value = "https:" + value
+            parsed = urlparse(value)
+            host = (parsed.hostname or "").lower()
+            if (parsed.scheme in ("http", "https")
+                    and (host.endswith("fbcdn.net") or host.endswith("fbsbx.com"))
+                    and value not in self.images):
+                self.images.append(value)
+
+        def handle_starttag(self, tag, attrs):
+            values = {key.lower(): value for key, value in attrs if key}
+            if tag.lower() == "meta":
+                key = (values.get("property") or values.get("name") or "").lower()
+                if key in ("og:image", "og:image:url", "twitter:image",
+                           "og:video:thumbnail", "twitter:player:stream"):
+                    self.add(values.get("content"))
+            elif tag.lower() == "video":
+                self.add(values.get("poster"))
+
+    parser = _VideoPreviewParser()
+    parser.feed(page or "")
+    # Some Comet pages keep the preview URL in a video-specific JSON field.
+    source = (page or "").replace("\\\\/", "/").replace("\\u0026", "&")
+    patterns = (
+        r'"(?:preferred_thumbnail|video_thumbnail|thumbnailImage|thumbnail_url)"\\s*:\\s*"([^"]+)"',
+        r'"(?:image|thumbnail)"\\s*:\\s*\\{[^{}]{0,500}?"uri"\\s*:\\s*"([^"]+)"',
+    )
+    for pattern in patterns:
+        for match in re.finditer(pattern, source, re.I):
+            parser.add(match.group(1))
+    return parser.images[:10]
+
 def _facebook_og_image_urls(page):
     """Return public Facebook CDN images advertised by Open Graph metadata."""
     from html.parser import HTMLParser
@@ -429,6 +476,15 @@ def extract(url):
                             and "html" in post_response.headers.get("Content-Type", "").lower()):
                         facebook_page_html = post_response.text[:1500000]
                         diagnostics["facebook_post_html_length"] = len(facebook_page_html)
+                        from urllib.parse import urlparse as _urlparse
+                        if "/reel/" in _urlparse(url).path.lower():
+                            preview_urls = _facebook_video_thumbnail_urls(facebook_page_html)
+                            diagnostics["facebook_video_preview_candidates"] = len(preview_urls)
+                            if preview_urls:
+                                diagnostics["extraction_method"] = "facebook_video_preview_only"
+                                diagnostics["facebook_video_media_excluded"] = True
+                                diagnostics["facebook_video_preview_samples"] = preview_urls[:3]
+                                return _result(urls=preview_urls, diagnostics=diagnostics)
                     post_response.close()
                 except requests.RequestException as post_error:
                     diagnostics["facebook_post_fetch_error"] = str(post_error)[:180]
