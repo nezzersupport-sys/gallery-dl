@@ -542,10 +542,56 @@ def extract(url):
                 "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8",
                 "Accept-Language": "en-US,en;q=0.9,ar;q=0.7",
                 "Cache-Control": "no-cache",
+                "Pragma": "no-cache",
+                "Upgrade-Insecure-Requests": "1",
+                "Sec-Fetch-Dest": "document",
+                "Sec-Fetch-Mode": "navigate",
+                "Sec-Fetch-Site": "none",
+                "Sec-Fetch-User": "?1",
             }
-            marketplace_response = requests.get(
-                url, allow_redirects=True, timeout=15, headers=marketplace_headers
+            # Marketplace sometimes rejects shared/tracking query parameters or
+            # the desktop host. Retry the same item path on mobile hosts.
+            from urllib.parse import urlunsplit
+            marketplace_hosts = ["www.facebook.com", "m.facebook.com",
+                                 "mbasic.facebook.com", "touch.facebook.com"]
+            marketplace_attempts = []
+            marketplace_response = None
+            clean_item_url = urlunsplit((
+                marketplace_parts.scheme or "https", "www.facebook.com",
+                marketplace_parts.path, "", ""
+            ))
+            marketplace_candidates = [clean_item_url]
+            marketplace_candidates.extend(
+                urlunsplit(("https", host, marketplace_parts.path, "", ""))
+                for host in marketplace_hosts[1:]
             )
+            marketplace_candidates.append(url)
+            for candidate_url in marketplace_candidates:
+                try:
+                    candidate_response = requests.get(
+                        candidate_url, allow_redirects=True, timeout=15,
+                        headers=marketplace_headers
+                    )
+                    candidate_type = candidate_response.headers.get("Content-Type", "")
+                    marketplace_attempts.append({
+                        "host": urlparse(candidate_url).hostname,
+                        "status": candidate_response.status_code,
+                        "content_type": candidate_type,
+                        "final_url": candidate_response.url,
+                    })
+                    if marketplace_response is not None:
+                        marketplace_response.close()
+                    marketplace_response = candidate_response
+                    if candidate_response.status_code < 400 and "html" in candidate_type.lower():
+                        break
+                except requests.RequestException as attempt_error:
+                    marketplace_attempts.append({
+                        "host": urlparse(candidate_url).hostname,
+                        "error": str(attempt_error)[:160],
+                    })
+            if marketplace_response is None:
+                raise requests.RequestException("All Marketplace page attempts failed")
+            diagnostics["facebook_marketplace_attempts"] = marketplace_attempts
             diagnostics["facebook_marketplace_http_status"] = marketplace_response.status_code
             diagnostics["facebook_marketplace_final_url"] = marketplace_response.url
             diagnostics["http_status"] = marketplace_response.status_code
