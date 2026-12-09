@@ -14,9 +14,10 @@ class _Capture(io.StringIO):
         return None
 
 
-def _result(urls=None, error="", code=0, diagnostics=None):
+def _result(urls=None, videos=None, error="", code=0, diagnostics=None):
     return json.dumps({
         "urls": urls or [],
+        "videos": videos or [],
         "error": error or "",
         "code": int(code or 0),
         "diagnostics": diagnostics or {},
@@ -702,9 +703,10 @@ def extract(url):
     stderr = _Capture()
     old_argv = sys.argv[:]
     try:
-        # TikTok links are handled in image-only mode: suppress video/audio streams
-        # and request every available cover image. Facebook behavior is unchanged.
+        # TikTok: retrieve the actual video stream so Android can generate
+        # representative frames locally. Other extractors keep their normal flow.
         argv = ["gallery-dl", "--get-urls", "--no-colors"]
+        is_tiktok = False
         try:
             from urllib.parse import urlsplit
             input_host = (urlsplit(url).hostname or "").lower()
@@ -712,10 +714,11 @@ def extract(url):
             input_host = ""
         if (input_host == "tiktok.com" or input_host.endswith(".tiktok.com")
                 or input_host == "tiktokv.com" or input_host.endswith(".tiktokv.com")):
+            is_tiktok = True
             argv.extend([
-                "--option", "extractor.tiktok.videos=false",
+                "--option", "extractor.tiktok.videos=true",
                 "--option", "extractor.tiktok.audio=false",
-                "--option", "extractor.tiktok.covers=true",
+                "--option", "extractor.tiktok.covers=false",
             ])
         argv.append(url)
         sys.argv = argv
@@ -752,6 +755,11 @@ def extract(url):
                     return _result(urls=fallback_images, diagnostics=diagnostics)
                 diagnostics["facebook_fallback_error"] = "No Facebook CDN image found in canonical post HTML"
             return _result(error=message, code=code, diagnostics=diagnostics)
+
+        if is_tiktok:
+            diagnostics["extraction_method"] = "tiktok_video_for_smart_frames"
+            diagnostics["tiktok_video_url_count"] = len(found)
+            return _result(videos=found, code=code, diagnostics=diagnostics)
 
         if "facebook.com" in url.lower() and len(found) > 1:
             diagnostics["facebook_images_before_filter"] = len(found)
