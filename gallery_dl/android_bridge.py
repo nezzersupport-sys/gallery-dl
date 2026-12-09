@@ -824,8 +824,37 @@ def extract(url, download_dir=None):
                     "continuedl": False,
                     "nopart": True,
                 })
-            with yt_dlp.YoutubeDL(ydl_options) as ydl:
-                info = ydl.extract_info(url, download=bool(download_dir))
+            # YouTube may expose different playable formats depending on the
+            # player client. Try the normal extractor first, then retry with
+            # alternate clients and progressively broader format selectors.
+            attempts = [
+                ({}, ydl_options["format"]),
+                ({"youtube": {"player_client": ["android", "web_safari"]}}, "best[acodec!=none]/best"),
+                ({"youtube": {"player_client": ["android"]}}, "best"),
+            ]
+            info = None
+            last_ytdlp_error = None
+            for extractor_args, format_selector in attempts:
+                attempt_options = dict(ydl_options)
+                attempt_options["format"] = format_selector
+                if extractor_args:
+                    attempt_options["extractor_args"] = extractor_args
+                try:
+                    with yt_dlp.YoutubeDL(attempt_options) as ydl:
+                        info = ydl.extract_info(url, download=bool(download_dir))
+                    if info:
+                        break
+                except Exception as attempt_error:
+                    last_ytdlp_error = attempt_error
+                    error_text = str(attempt_error).lower()
+                    # Only retry format/client negotiation failures. Do not
+                    # repeat downloads for unrelated network or access errors.
+                    if ("requested format is not available" not in error_text
+                            and "no video formats found" not in error_text
+                            and "format is not available" not in error_text):
+                        raise
+            if not info and last_ytdlp_error:
+                raise last_ytdlp_error
             if info:
                 cover_urls = []
                 if is_youtube_url:
