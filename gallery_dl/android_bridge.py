@@ -75,11 +75,13 @@ def _facebook_page_image_urls(page):
     return result[:30]
 
 def _facebook_large_image_urls(urls, min_side=600):
-    """Keep all Facebook images whose URL exposes large rendition dimensions.
+    """Keep normal Facebook post-image renditions and ignore UI assets/icons.
 
-    This is a URL-metadata filter only: it performs no HEAD/GET requests.
-    Facebook commonly encodes rendition dimensions as s720x720/p720x720 or
-    width/height query parameters.
+    Facebook content photos use CDN rendition paths such as /v/t45.1600-4/
+    and /v/t39.30808-5/. UI assets commonly use rsrc.php, while profile
+    thumbnails commonly use the -1 rendition. Prefer the content-image
+    signature; when explicit dimensions exist, reject small renditions.
+    No HEAD/GET requests or image downloads are performed.
     """
     import re
     from urllib.parse import urlparse, parse_qs
@@ -92,8 +94,21 @@ def _facebook_large_image_urls(urls, min_side=600):
         seen.add(value)
         parsed = urlparse(value)
         host = (parsed.hostname or "").lower()
+        path = parsed.path.lower()
         if (parsed.scheme not in ("http", "https")
                 or not (host.endswith("fbcdn.net") or host.endswith("fbsbx.com"))):
+            continue
+
+        # Ignore Facebook interface resources, logos and profile-photo renditions.
+        if path.endswith("/rsrc.php") or "/rsrc.php/" in path:
+            continue
+        rendition = re.search(r"/v/t\d+\.\d+-(\d+)/", path)
+        if not rendition:
+            continue
+        rendition_number = int(rendition.group(1))
+        if rendition_number == 1:
+            continue
+        if not re.search(r"\.(?:jpe?g|png|webp)(?:$|/)", path, re.I):
             continue
 
         widths = []
@@ -110,8 +125,7 @@ def _facebook_large_image_urls(urls, min_side=600):
                 if match:
                     heights.append(int(match.group(0)))
 
-        # Facebook CDN rendition names: s720x720, p720x720,
-        # c0.0.720.720a, and variants embedded in transformation strings.
+        # Explicit Facebook rendition dimensions, when present.
         for match in re.finditer(r"(?:^|[_-])(?:s|p)(\d{2,5})x(\d{2,5})(?=$|[_?&.])", value, re.I):
             widths.append(int(match.group(1)))
             heights.append(int(match.group(2)))
@@ -119,17 +133,24 @@ def _facebook_large_image_urls(urls, min_side=600):
             widths.append(int(match.group(1)))
             heights.append(int(match.group(2)))
 
+        # If Facebook states dimensions, require a genuinely large rendition.
+        # If it omits them, the normal post-photo CDN rendition signature is
+        # sufficient; unlike rsrc.php/profile assets, it identifies content media.
         width = max(widths or [0])
         height = max(heights or [0])
-        if width >= min_side and height >= min_side:
-            candidates.append((width * height, value))
+        if (width and height) and (width < min_side or height < min_side):
+            continue
+        score = width * height if width and height else rendition_number
+        candidates.append((score, value))
 
     candidates.sort(key=lambda item: item[0], reverse=True)
     return [value for _, value in candidates], {
-        "method": "url_dimensions_only",
-        "minimum_side_px": min_side,
+        "method": "facebook_content_image_rendition",
+        "minimum_side_px_when_exposed": min_side,
         "matched": len(candidates),
         "network_size_checks": 0,
+        "excluded_ui_assets": True,
+        "dimension_fallback": "normal_post_photo_cdn_rendition",
     }
 
 def _facebook_page_structure_probe(page):
