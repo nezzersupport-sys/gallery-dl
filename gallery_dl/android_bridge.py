@@ -608,12 +608,7 @@ def extract(url):
                 candidates = _facebook_page_image_urls(marketplace_html)
                 diagnostics["facebook_marketplace_images_before_filter"] = len(candidates)
                 diagnostics["facebook_marketplace_image_samples"] = candidates[:8]
-                diagnostics["facebook_marketplace_embedded_image_url_count"] = len(
-                    __import__("re").findall(
-                        r"https?://[^\\"\\s<>]*(?:fbcdn\\.net|fbsbx\\.com)[^\\"\\s<>]*",
-                        __import__("re").sub(r"\\\\+/", "/", marketplace_html)
-                    )
-                )
+                diagnostics["facebook_marketplace_embedded_image_url_count"] = len(candidates)
                 large_images, filter_stats = _facebook_large_image_urls(candidates)
                 diagnostics["facebook_marketplace_images_after_filter"] = len(large_images)
                 diagnostics["facebook_marketplace_image_filter"] = filter_stats
