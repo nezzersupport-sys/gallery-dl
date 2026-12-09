@@ -25,52 +25,108 @@ def _result(urls=None, error="", code=0, diagnostics=None):
 
 
 def _facebook_page_image_urls(page):
-    """Extract the first Photo attachment URL from Facebook embedded post data."""
+    """Extract image URLs from Facebook HTML metadata, img tags and embedded JSON."""
     import re
+    from html.parser import HTMLParser
     from html import unescape
     from urllib.parse import urlparse
 
-    source = (page or "").replace("\\/", "/").replace("\\u0026", "&")
-    marker = '"__isMedia":"Photo"'
-    position = source.find(marker)
-    if position < 0:
-        _facebook_page_image_urls.last_reason = "photo_media_marker_not_found"
+    class _ImageParser(HTMLParser):
+        def __init__(self):
+            super().__init__()
+            self.images = []
+
+        def add(self, value):
+            value = unescape((value or "").replace("\\\\/", "/").strip())
+            if value.startswith("//"):
+                value = "https:" + value
+            if value and value not in self.images:
+                self.images.append(value)
+
+        def handle_starttag(self, tag, attrs):
+            values = {key.lower(): value for key, value in attrs if key}
+            if tag.lower() == "meta":
+                key = (values.get("property") or values.get("name") or "").lower()
+                if key in ("og:image", "og:image:url", "twitter:image"):
+                    self.add(values.get("content"))
+            elif tag.lower() == "img":
+                self.add(values.get("src"))
+                self.add(values.get("data-src"))
+                self.add(values.get("data-original"))
+                for candidate in (values.get("srcset") or "").split(","):
+                    self.add(candidate.strip().split(" ")[0])
+
+    parser = _ImageParser()
+    parser.feed(page or "")
+    # Facebook frequently embeds CDN image URLs in escaped Relay/Comet JSON
+    # rather than in HTML image tags.
+    raw = (page or "").replace("\\\\/", "/").replace("\\u0026", "&").replace("&amp;", "&")
+    for match in re.findall(r'https?://[^"\\\s<>]+', raw):
+        if "fbcdn.net" in match or "fbsbx.com" in match:
+            parser.add(match.rstrip("),;"))
+    result = []
+    for value in parser.images:
+        parsed = urlparse(value)
+        host = (parsed.hostname or "").lower()
+        if (parsed.scheme in ("http", "https")
+                and (host.endswith("fbcdn.net") or host.endswith("fbsbx.com"))
+                and value not in result):
+            result.append(value)
+    return result[:30]
+
+def _facebook_largest_image_urls(urls):
+    """Keep the largest Facebook image using pixel dimensions, then file size."""
+    import re
+    from urllib.parse import urlparse, parse_qs
+
+    ranked = []
+    for value in urls or []:
+        parsed = urlparse(value)
+        query = parse_qs(parsed.query)
+        width = height = 0
+        for key in ("width", "w", "height", "h"):
+            values = query.get(key, [])
+            if values:
+                match = re.search(r"\\d+", values[0])
+                if match:
+                    number = int(match.group(0))
+                    if key in ("width", "w"):
+                        width = max(width, number)
+                    else:
+                        height = max(height, number)
+        # Facebook often encodes resized variants in stp/path tokens.
+        match = re.search(r"(?:^|[_-])(?:s|p)(\\d{2,5})x(\\d{2,5})", value, re.I)
+        if match:
+            width = max(width, int(match.group(1)))
+            height = max(height, int(match.group(2)))
+        area = width * height
+        ranked.append([area, 0, value])
+
+    # When URLs do not expose dimensions, compare actual CDN file sizes.
+    unknown = [item for item in ranked if item[0] == 0]
+    if unknown:
+        from concurrent.futures import ThreadPoolExecutor
+        def file_size(item):
+            try:
+                response = requests.head(
+                    item[2], allow_redirects=True, timeout=(2, 3)
+                )
+                try:
+                    item[1] = int(response.headers.get("Content-Length") or 0)
+                finally:
+                    response.close()
+            except Exception:
+                pass
+        with ThreadPoolExecutor(max_workers=6) as pool:
+            list(pool.map(file_size, unknown[:30]))
+
+    if not ranked:
         return []
-
-    end = source.find('"target_group"', position)
-    if end < 0:
-        next_media = source.find('"__isMedia"', position + len(marker))
-        end = next_media if next_media >= 0 else min(len(source), position + 50000)
-    media = source[position:end]
-
-    # Match the same first-photo media segment used by gallery-dl.
-    url_match = re.search(r'"url"\s*:\s*"((?:\\.|[^"\\])*)"', media)
-    if not url_match:
-        _facebook_page_image_urls.last_reason = "photo_media_url_not_found"
-        return []
-
-    raw_url = url_match.group(1)
-    try:
-        image_url = unescape(json.loads('"' + raw_url + '"' )).strip()
-    except Exception:
-        image_url = unescape(raw_url.replace("\\/", "/").replace("\\u0026", "&")).strip()
-
-    parsed = urlparse(image_url)
-    host = (parsed.hostname or "").lower()
-    if (parsed.scheme not in ("http", "https")
-            or not (host.endswith("fbcdn.net") or host.endswith("fbsbx.com"))):
-        _facebook_page_image_urls.last_reason = "photo_media_url_not_facebook_cdn"
-        return []
-
-    id_match = re.search(r'"id"\s*:\s*"([^"]+)"', media)
-    _facebook_page_image_urls.last_attachment_id = id_match.group(1) if id_match else ""
-    _facebook_page_image_urls.last_reason = ""
-    return [image_url]
-
-
-_facebook_page_image_urls.last_attachment_id = ""
-_facebook_page_image_urls.last_reason = ""
-
+    best = max(ranked, key=lambda item: (item[0], item[1]))
+    # If Facebook exposes neither dimensions nor file size, do not guess.
+    if best[0] == 0 and best[1] == 0:
+        return [item[2] for item in ranked]
+    return [best[2]]
 
 def _facebook_page_structure_probe(page):
     """Return bounded samples around actual Facebook CDN image URLs and media keys."""
@@ -371,6 +427,10 @@ def extract(url):
                     diagnostics["facebook_fallback_images"] = len(fallback_images)
                     diagnostics["facebook_attachment_id"] = _facebook_page_image_urls.last_attachment_id
                     diagnostics["facebook_attachment_source"] = "__isMedia:Photo"
+                    diagnostics["facebook_images_before_filter"] = len(fallback_images)
+                    fallback_images = _facebook_largest_image_urls(fallback_images)
+                    diagnostics["facebook_images_after_filter"] = len(fallback_images)
+                    diagnostics["facebook_image_filter"] = "largest_pixel_area_then_file_size"
                     return _result(urls=fallback_images, diagnostics=diagnostics)
                 diagnostics["facebook_fallback_error"] = _facebook_page_image_urls.last_reason or "No Facebook CDN image found in canonical post HTML"
                 diagnostics["facebook_photo_marker_count"] = facebook_page_html.count('"__isMedia":"Photo"')
@@ -378,6 +438,11 @@ def extract(url):
                 diagnostics.update(_facebook_page_structure_probe(facebook_page_html))
             return _result(error=message, code=code, diagnostics=diagnostics)
 
+        if "facebook.com" in url.lower() and len(found) > 1:
+            diagnostics["facebook_images_before_filter"] = len(found)
+            found = _facebook_largest_image_urls(found)
+            diagnostics["facebook_images_after_filter"] = len(found)
+            diagnostics["facebook_image_filter"] = "largest_pixel_area_then_file_size"
         return _result(urls=found, code=code, diagnostics=diagnostics)
     except BaseException as exc:
         diagnostics["exception_type"] = type(exc).__name__
