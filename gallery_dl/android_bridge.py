@@ -14,10 +14,11 @@ class _Capture(io.StringIO):
         return None
 
 
-def _result(urls=None, videos=None, error="", code=0, diagnostics=None):
+def _result(urls=None, videos=None, video_headers=None, error="", code=0, diagnostics=None):
     return json.dumps({
         "urls": urls or [],
         "videos": videos or [],
+        "video_headers": video_headers or {},
         "error": error or "",
         "code": int(code or 0),
         "diagnostics": diagnostics or {},
@@ -698,6 +699,58 @@ def extract(url):
                     return _result(urls=[image_url], diagnostics=diagnostics)
     except Exception as exc:
         diagnostics["google_imgres_error"] = "{}: {}".format(type(exc).__name__, exc)
+
+    # Prefer yt-dlp's dedicated TikTok extractor for signed CDN media URLs.
+    try:
+        from urllib.parse import urlsplit
+        tiktok_host = (urlsplit(url).hostname or "").lower()
+        is_tiktok_url = (
+            tiktok_host == "tiktok.com" or tiktok_host.endswith(".tiktok.com")
+            or tiktok_host == "tiktokv.com" or tiktok_host.endswith(".tiktokv.com")
+        )
+    except Exception:
+        is_tiktok_url = False
+    if is_tiktok_url:
+        try:
+            import yt_dlp
+            ydl_options = {
+                "quiet": True,
+                "no_warnings": True,
+                "noplaylist": True,
+                "skip_download": True,
+                "format": "best",
+            }
+            with yt_dlp.YoutubeDL(ydl_options) as ydl:
+                info = ydl.extract_info(url, download=False)
+            if info:
+                video_candidates = []
+                for media in info.get("requested_formats") or []:
+                    media_url = media.get("url")
+                    if media_url and media_url not in video_candidates:
+                        video_candidates.append(media_url)
+                direct_url = info.get("url")
+                if direct_url and direct_url not in video_candidates:
+                    video_candidates.insert(0, direct_url)
+                for media in reversed(info.get("formats") or []):
+                    if media.get("vcodec") == "none":
+                        continue
+                    media_url = media.get("url")
+                    if media_url and media_url not in video_candidates:
+                        video_candidates.append(media_url)
+                if video_candidates:
+                    diagnostics["extraction_method"] = "yt_dlp_tiktok_direct_media"
+                    diagnostics["yt_dlp_video_url_count"] = len(video_candidates)
+                    diagnostics["yt_dlp_extractor"] = info.get("extractor_key", "")
+                    return _result(
+                        videos=video_candidates,
+                        video_headers=info.get("http_headers") or {},
+                        diagnostics=diagnostics,
+                    )
+            diagnostics["yt_dlp_error"] = "TikTok extractor returned no direct video URL"
+        except Exception as ytdlp_error:
+            diagnostics["yt_dlp_error"] = "{}: {}".format(
+                type(ytdlp_error).__name__, str(ytdlp_error)[:240]
+            )
 
     stdout = _Capture()
     stderr = _Capture()
