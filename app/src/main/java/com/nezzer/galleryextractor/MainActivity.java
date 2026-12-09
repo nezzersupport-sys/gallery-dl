@@ -252,7 +252,12 @@ public class MainActivity extends Activity {
                 connection.setReadTimeout(30000);
                 connection.setInstanceFollowRedirects(true);
                 connection.setRequestProperty("User-Agent",
-                    "Mozilla/5.0 (Linux; Android 15) AppleWebKit/537.36 Chrome/131.0 Mobile Safari/537.36");
+                    "Mozilla/5.0 (Linux; Android 15; SM-G9910) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36");
+                // TikTok CDN URLs may reject anonymous media requests without
+                // the originating page context. Match the browser request.
+                connection.setRequestProperty("Referer", "https://www.tiktok.com/");
+                connection.setRequestProperty("Accept", "*/*");
+                connection.setRequestProperty("Accept-Encoding", "identity");
                 connection.connect();
                 int responseCode = connection.getResponseCode();
                 if (responseCode < 200 || responseCode >= 300) {
