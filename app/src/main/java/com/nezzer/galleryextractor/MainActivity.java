@@ -140,8 +140,18 @@ public class MainActivity extends Activity {
             FacebookLinkResolver.resolve(this, link, (resolved, error) -> {
                 if (resolved == null || resolved.isEmpty()) {
                     progress.setVisibility(View.GONE);
-                    lastReport = "{\\n  \\"input\\": \\"" + link.replace("\\", "\\\\").replace("\\"", "\\\\\\"") +
-                        "\\",\\n  \\"error\\": \\"" + (error == null ? "تعذر حل رابط Facebook" : error) + "\\",\\n  \\"diagnostics\\": {\\n    \\"resolution_method\\": \\"android_webview\\",\\n    \\"resolved_url\\": null\\n  }\\n}";
+                    JSONObject failure = new JSONObject();
+                    JSONObject details = new JSONObject();
+                    try {
+                        failure.put("input", link);
+                        failure.put("error", error == null ? "تعذر حل رابط Facebook" : error);
+                        details.put("resolution_method", "android_webview");
+                        details.put("resolved_url", JSONObject.NULL);
+                        failure.put("diagnostics", details);
+                        lastReport = failure.toString(2);
+                    } catch (Exception ignored) {
+                        lastReport = "تعذر إنشاء تقرير التشخيص: " + error;
+                    }
                     copyReportButton.setVisibility(View.VISIBLE);
                     status.setText("تعذر تحويل رابط Facebook. انسخ تقرير التشخيص وأرسله لي.\\n" + (error == null ? "" : error));
                     return;
