@@ -23,10 +23,32 @@ def _result(urls=None, error="", code=0, diagnostics=None):
     })
 
 
+def _clean_input_url(value):
+    # Do not concatenate a pasted URL with the surrounding error/log text.
+    # First repair whitespace accidentally inserted around hostname dots,
+    # then take only the first URL token.
+    import re
+    raw = (value or "").strip()
+    raw = re.sub(r"\\s*\\.\\s*", ".", raw)
+    match = re.search(r"https?://[^\\s<>\\\\"'\x60]+", raw, re.I)
+    if not match:
+        return ""
+    candidate = match.group(0).strip().rstrip(".,;:!?)】》")
+    # A share URL can be followed immediately by copied diagnostic text.
+    # Keep only the Facebook share identifier, not an appended message.
+    fb = re.match(
+        r"(https?://(?:www\\.)?facebook\\.com/share/(?:r|p)/[A-Za-z0-9_-]+/?)(?:.*)",
+        candidate, re.I
+    )
+    if fb:
+        candidate = fb.group(1)
+    return candidate
+
+
 def extract(url):
-    url = "".join((url or "").split())
+    url = _clean_input_url(url)
     if not url:
-        return _result(error="Please enter a link.")
+        return _result(error="لم أتمكن من العثور على رابط صالح. ألصق الرابط وحده أو مع النص المحيط به.")
 
     diagnostics = {
         "input_url": url,
