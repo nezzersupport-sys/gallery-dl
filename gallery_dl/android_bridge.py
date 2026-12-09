@@ -341,6 +341,11 @@ def extract(url, download_dir=None):
         "facebook.com/share/" in url.lower()
         or host == "share.google"
         or host.endswith(".share.google")
+        or (
+            host == "facebook.com" or host.endswith(".facebook.com")
+        ) and __import__("re").search(
+            r"/(?:reel|videos?|watch|posts|permalink)/", __import__("urllib.parse", fromlist=["urlsplit"]).urlsplit(url).path, __import__("re").I
+        )
     )
     facebook_page_html = ""
     if should_resolve:
@@ -470,6 +475,13 @@ def extract(url, download_dir=None):
                             diagnostics["facebook_resolution"] = "html_canonical_or_og_url"
                             break
             url = diagnostics["resolved_url"]
+            if "facebook.com" in url.lower():
+                from urllib.parse import urlparse as _facebook_urlparse
+                direct_path = _facebook_urlparse(url).path.lower()
+                if __import__("re").search(
+                    r"/(?:reel|videos?|watch|posts|permalink)/", direct_path, __import__("re").I
+                ):
+                    diagnostics.setdefault("facebook_resolution", "direct_facebook_post_url")
             response.close()
 
             # The share wrapper may expose only the canonical post URL.
