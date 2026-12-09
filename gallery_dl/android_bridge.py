@@ -355,13 +355,21 @@ def extract(url):
                     if ("/posts/" in history_path
                             or "/permalink/" in history_path
                             or "/photo.php" in history_path
-                            or "/photos/" in history_path):
+                            or "/photos/" in history_path
+                            or "/reel/" in history_path
+                            or "/videos/" in history_path
+                            or "/watch/" in history_path):
                         clean_host = "www.facebook.com"
                         diagnostics["resolved_url"] = urlunsplit((
                             "https", clean_host, history_parts.path,
                             history_parts.query, ""
                         ))
-                        diagnostics["facebook_resolution"] = "redirect_chain_post_url"
+                        diagnostics["facebook_resolution"] = (
+                            "redirect_chain_reel_url" if any(
+                                marker in history_path
+                                for marker in ("/reel/", "/videos/", "/watch/")
+                            ) else "redirect_chain_post_url"
+                        )
                         break
 
             if "text" in diagnostics["content_type"].lower() or "html" in diagnostics["content_type"].lower():
