@@ -522,6 +522,80 @@ def extract(url):
                 diagnostics=diagnostics,
             )
 
+    # Facebook Marketplace listings are not supported by gallery-dl.
+    # Read the listing page directly and return only large content-photo renditions.
+    try:
+        from urllib.parse import urlparse, urlsplit, urlunsplit
+        marketplace_parts = urlparse(url)
+        is_marketplace_item = (
+            (marketplace_parts.hostname or "").lower().endswith("facebook.com")
+            and bool(__import__("re").search(
+                r"^/marketplace/item/\\d+/?$", marketplace_parts.path, __import__("re").I
+            ))
+        )
+        if is_marketplace_item:
+            marketplace_headers = {
+                "User-Agent": (
+                    "Mozilla/5.0 (Linux; Android 15; SM-G9910) AppleWebKit/537.36 "
+                    "(KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36"
+                ),
+                "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8",
+                "Accept-Language": "en-US,en;q=0.9,ar;q=0.7",
+                "Cache-Control": "no-cache",
+            }
+            marketplace_response = requests.get(
+                url, allow_redirects=True, timeout=15, headers=marketplace_headers
+            )
+            diagnostics["facebook_marketplace_http_status"] = marketplace_response.status_code
+            diagnostics["facebook_marketplace_final_url"] = marketplace_response.url
+            diagnostics["http_status"] = marketplace_response.status_code
+            diagnostics["content_type"] = marketplace_response.headers.get("Content-Type", "")
+            if (marketplace_response.status_code < 400
+                    and "html" in diagnostics["content_type"].lower()):
+                marketplace_html = marketplace_response.text[:1500000]
+                diagnostics["page_title"] = _facebook_page_title(marketplace_html)[:180]
+                diagnostics["facebook_marketplace_html_length"] = len(marketplace_html)
+                diagnostics["facebook_marketplace_requires_login"] = (
+                    "/login" in (marketplace_response.url or "").lower()
+                    or "log in or sign up" in diagnostics["page_title"].lower()
+                )
+                candidates = _facebook_page_image_urls(marketplace_html)
+                diagnostics["facebook_marketplace_images_before_filter"] = len(candidates)
+                diagnostics["facebook_marketplace_image_samples"] = candidates[:5]
+                large_images, filter_stats = _facebook_large_image_urls(candidates)
+                diagnostics["facebook_marketplace_images_after_filter"] = len(large_images)
+                diagnostics["facebook_marketplace_image_filter"] = filter_stats
+                diagnostics["extraction_method"] = "facebook_marketplace_listing_images"
+                marketplace_response.close()
+                if large_images:
+                    return _result(urls=large_images, diagnostics=diagnostics)
+                return _result(
+                    error=(
+                        "لم يعرض فيسبوك صورًا كبيرة لسلعة Marketplace في الصفحة المتاحة؛ "
+                        "قد يتطلب الإعلان تسجيل الدخول أو تحميل الصور داخل التطبيق."
+                    ),
+                    diagnostics=diagnostics,
+                )
+            marketplace_response.close()
+            return _result(
+                error="تعذر فتح صفحة سلعة Facebook Marketplace أو أن الصفحة لا تعرض HTML.",
+                diagnostics=diagnostics,
+            )
+    except requests.RequestException as marketplace_error:
+        diagnostics["facebook_marketplace_error"] = str(marketplace_error)[:220]
+        return _result(
+            error="تعذر جلب صور إعلان Facebook Marketplace: {}".format(marketplace_error),
+            diagnostics=diagnostics,
+        )
+    except Exception as marketplace_error:
+        diagnostics["facebook_marketplace_error"] = "{}: {}".format(
+            type(marketplace_error).__name__, marketplace_error
+        )
+        return _result(
+            error="حدث خطأ أثناء تحليل إعلان Facebook Marketplace.",
+            diagnostics=diagnostics,
+        )
+
     # Google Images result pages (imgres) carry the original image URL
     # in the "imgurl" query parameter. gallery-dl does not extract imgres pages.
     try:
