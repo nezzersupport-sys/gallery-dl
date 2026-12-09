@@ -6,6 +6,15 @@ import json
 import sys
 
 
+class _Capture(io.StringIO):
+    """StringIO compatible with gallery-dl's CLI stream setup."""
+
+    def reconfigure(self, **kwargs):
+        # Android capture streams have no terminal encoding to reconfigure.
+        # gallery-dl calls this on normal CLI stdout/stderr before writing.
+        return None
+
+
 def _result(urls=None, error="", code=0):
     return json.dumps({
         "urls": urls or [],
@@ -19,8 +28,8 @@ def extract(url):
     if not url:
         return _result(error="Please enter a link.")
 
-    stdout = io.StringIO()
-    stderr = io.StringIO()
+    stdout = _Capture()
+    stderr = _Capture()
     old_argv = sys.argv[:]
     try:
         sys.argv = ["gallery-dl", "--get-urls", "--no-colors", url]
