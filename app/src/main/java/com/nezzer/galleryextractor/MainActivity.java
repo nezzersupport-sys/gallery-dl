@@ -392,31 +392,51 @@ public class MainActivity extends Activity {
                 if (!imageFolder.exists() && !imageFolder.mkdirs()) {
                     throw new Exception("تعذر إنشاء مجلد الصور المؤقت.");
                 }
-                Bitmap previous = null;
-                int candidateCount = 10;
+                // Sample more points and compare each candidate with every accepted frame.
+                // Keep compact 8x8 signatures rather than retaining full-resolution bitmaps.
+                List<int[]> acceptedSignatures = new ArrayList<>();
+                int candidateCount = 24;
+                int sampledFrames = 0;
+                int rejectedSimilarFrames = 0;
                 for (int i = 0; i < candidateCount; i++) {
                     long positionMs = Math.max(0, Math.min(durationMs - 1,
-                        (long) (durationMs * (0.06 + 0.88 * i / (candidateCount - 1.0)))));
+                        (long) (durationMs * (0.03 + 0.94 * i / (candidateCount - 1.0)))));
                     Bitmap frame = retriever.getFrameAtTime(
-                        positionMs * 1000L, MediaMetadataRetriever.OPTION_CLOSEST_SYNC);
+                        positionMs * 1000L, MediaMetadataRetriever.OPTION_CLOSEST);
                     if (frame == null) continue;
+                    sampledFrames++;
                     if (frame.getWidth() < 160 || frame.getHeight() < 160
-                            || !isUsefulFrame(frame)
-                            || (previous != null && isSimilarFrame(previous, frame))) {
+                            || !isUsefulFrame(frame)) {
+                        frame.recycle();
+                        continue;
+                    }
+                    int[] signature = getFrameSignature(frame);
+                    boolean similar = false;
+                    for (int[] accepted : acceptedSignatures) {
+                        if (isSimilarFrame(accepted, signature)) {
+                            similar = true;
+                            break;
+                        }
+                    }
+                    if (similar) {
+                        rejectedSimilarFrames++;
                         frame.recycle();
                         continue;
                     }
                     File frameFile = new File(imageFolder,
-                        "tiktok-frame-" + System.currentTimeMillis() + "-" + i + ".jpg");
+                        "video-frame-" + System.currentTimeMillis() + "-" + i + ".jpg");
                     try (FileOutputStream output = new FileOutputStream(frameFile)) {
                         frame.compress(Bitmap.CompressFormat.JPEG, 92, output);
                     }
                     frames.add(frameFile);
-                    if (previous != null && !previous.isRecycled()) previous.recycle();
-                    previous = frame;
+                    acceptedSignatures.add(signature);
+                    frame.recycle();
                     if (frames.size() >= 8) break;
                 }
-                if (previous != null && !previous.isRecycled()) previous.recycle();
+                videoDiagnostics.put("frame_sample_points", candidateCount);
+                videoDiagnostics.put("frames_sampled", sampledFrames);
+                videoDiagnostics.put("similar_frames_rejected", rejectedSimilarFrames);
+                videoDiagnostics.put("frames_selected", frames.size());
                 if (frames.isEmpty()) {
                     throw new Exception("لم نعثر على لقطات واضحة ومختلفة داخل الفيديو.");
                 }
@@ -504,21 +524,27 @@ public class MainActivity extends Activity {
         return mean > 18 && mean < 246 && variance > 35 && edgeMean > 2.0;
     }
 
-    private boolean isSimilarFrame(Bitmap first, Bitmap second) {
-        Bitmap a = Bitmap.createScaledBitmap(first, 8, 8, true);
-        Bitmap b = Bitmap.createScaledBitmap(second, 8, 8, true);
-        int[] pa = new int[64], pb = new int[64];
-        a.getPixels(pa, 0, 8, 0, 0, 8, 8);
-        b.getPixels(pb, 0, 8, 0, 0, 8, 8);
-        if (a != first) a.recycle();
-        if (b != second) b.recycle();
+    private int[] getFrameSignature(Bitmap frame) {
+        Bitmap small = Bitmap.createScaledBitmap(frame, 8, 8, true);
+        int[] pixels = new int[64];
+        small.getPixels(pixels, 0, 8, 0, 0, 8, 8);
+        if (small != frame) small.recycle();
+        int[] signature = new int[64];
+        for (int i = 0; i < 64; i++) {
+            int color = pixels[i];
+            signature[i] = (int) (0.299 * Color.red(color)
+                + 0.587 * Color.green(color) + 0.114 * Color.blue(color));
+        }
+        return signature;
+    }
+
+    private boolean isSimilarFrame(int[] first, int[] second) {
         double difference = 0;
         for (int i = 0; i < 64; i++) {
-            int ga = (int) (0.299 * Color.red(pa[i]) + 0.587 * Color.green(pa[i]) + 0.114 * Color.blue(pa[i]));
-            int gb = (int) (0.299 * Color.red(pb[i]) + 0.587 * Color.green(pb[i]) + 0.114 * Color.blue(pb[i]));
-            difference += Math.abs(ga - gb);
+            difference += Math.abs(first[i] - second[i]);
         }
-        return difference / 64.0 < 6.0;
+        // A lower threshold is stricter about declaring two frames duplicates.
+        return difference / 64.0 < 4.0;
     }
 
     private void showVideoMedia(List<String> coverUrls, List<File> frames) {
