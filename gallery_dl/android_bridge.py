@@ -66,15 +66,51 @@ def extract(url):
     )
     if should_resolve:
         try:
-            response = requests.get(
-                url,
-                allow_redirects=True,
-                timeout=25,
-                headers={"User-Agent": (
-                    "Mozilla/5.0 (Linux; Android 15) AppleWebKit/537.36 "
-                    "(KHTML, like Gecko) Chrome/125.0.0.0 Mobile Safari/537.36"
-                )},
-            )
+            from urllib.parse import urlsplit, urlunsplit
+            original = urlsplit(url)
+            hosts = [original.netloc]
+            if original.netloc.lower() in ("facebook.com", "www.facebook.com"):
+                hosts += ["m.facebook.com", "mbasic.facebook.com", "touch.facebook.com"]
+            attempts = []
+            response = None
+            browser_headers = {
+                "User-Agent": (
+                    "Mozilla/5.0 (Linux; Android 15; SM-G9910) AppleWebKit/537.36 "
+                    "(KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36"
+                ),
+                "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8",
+                "Accept-Language": "en-US,en;q=0.9,ar;q=0.7",
+                "Cache-Control": "no-cache",
+                "Pragma": "no-cache",
+                "Upgrade-Insecure-Requests": "1",
+                "Sec-Fetch-Dest": "document",
+                "Sec-Fetch-Mode": "navigate",
+                "Sec-Fetch-Site": "none",
+                "Sec-Fetch-User": "?1",
+            }
+            for host in hosts:
+                candidate_url = urlunsplit((original.scheme, host, original.path, original.query, original.fragment))
+                try:
+                    candidate_response = requests.get(
+                        candidate_url, allow_redirects=True, timeout=12,
+                        headers=browser_headers,
+                    )
+                    attempts.append({
+                        "host": host,
+                        "status": candidate_response.status_code,
+                        "final_url": candidate_response.url,
+                        "content_type": candidate_response.headers.get("Content-Type", ""),
+                    })
+                    if response is not None:
+                        response.close()
+                    response = candidate_response
+                    if candidate_response.status_code < 400:
+                        break
+                except requests.RequestException as attempt_error:
+                    attempts.append({"host": host, "error": str(attempt_error)[:180]})
+            if response is None:
+                raise requests.RequestException("All Facebook host attempts failed")
+            diagnostics["facebook_http_attempts"] = attempts
             diagnostics["resolved_url"] = response.url
             diagnostics["http_status"] = response.status_code
             diagnostics["content_type"] = response.headers.get("Content-Type", "")
