@@ -292,7 +292,13 @@ def extract(url):
                     if response is not None:
                         response.close()
                     response = candidate_response
-                    if candidate_response.status_code < 400:
+                    # A 200 response is not enough: Facebook often serves the
+                    # share wrapper itself with HTTP 200. Continue through the
+                    # mobile hosts until one resolves to the actual post URL.
+                    from urllib.parse import urlparse as _urlparse
+                    final_path = _urlparse(candidate_response.url).path.lower()
+                    if (candidate_response.status_code < 400
+                            and "/share/" not in final_path):
                         break
                 except requests.RequestException as attempt_error:
                     attempts.append({"host": host, "error": str(attempt_error)[:180]})
