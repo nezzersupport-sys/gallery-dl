@@ -80,9 +80,9 @@ def _facebook_page_structure_probe(page):
     counts = {
         "facebook_is_media_token_count": source.count("__isMedia"),
         "facebook_photo_word_count": len(re.findall(r"Photo", source, re.I)),
-        "facebook_escaped_is_media_count": source.count(r"\\"__isMedia\\""),
+        "facebook_escaped_is_media_count": source.count('\\\"__isMedia\\\"'),
         "facebook_html_entity_is_media_count": source.count("&quot;__isMedia&quot;"),
-        "facebook_fbcdn_url_count": len(re.findall(r"https?[^\\s\\\"']*fbcdn\\.net", source, re.I)),
+        "facebook_fbcdn_url_count": len(re.findall(r"https?[^\s\"']*fbcdn\.net", source, re.I)),
     }
     positions = []
     for token in ("__isMedia", "&quot;__isMedia&quot;", "fbcdn.net"):
@@ -91,7 +91,7 @@ def _facebook_page_structure_probe(page):
             positions.append(position)
     snippets = []
     for position in positions[:3]:
-        snippet = re.sub(r"\\s+", " ", source[max(0, position - 260):position + 520])
+        snippet = re.sub(r"\s+", " ", source[max(0, position - 260):position + 520])
         snippets.append(snippet[:800])
     counts["facebook_structure_samples"] = snippets
     return counts
