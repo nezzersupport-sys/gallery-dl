@@ -609,7 +609,12 @@ def extract(url):
                 diagnostics["facebook_marketplace_images_before_filter"] = len(candidates)
                 diagnostics["facebook_marketplace_image_samples"] = candidates[:8]
                 diagnostics["facebook_marketplace_embedded_image_url_count"] = len(candidates)
-                large_images, filter_stats = _facebook_large_image_urls(candidates)
+                # Marketplace serves listing-gallery photos in 535x535 renditions;
+                # keep these product photos while still rejecting small UI/avatar assets.
+                large_images, filter_stats = _facebook_large_image_urls(
+                    candidates, min_side=500
+                )
+                filter_stats["marketplace_minimum_side_px"] = 500
                 diagnostics["facebook_marketplace_images_after_filter"] = len(large_images)
                 diagnostics["facebook_marketplace_image_filter"] = filter_stats
                 diagnostics["extraction_method"] = "facebook_marketplace_listing_images"
