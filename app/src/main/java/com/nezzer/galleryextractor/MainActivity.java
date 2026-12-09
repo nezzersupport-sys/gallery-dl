@@ -134,33 +134,9 @@ public class MainActivity extends Activity {
     private void extractImages() {
         String link = linkInput.getText().toString().trim();
         if (link.isEmpty()) { linkInput.setError("أدخل الرابط أولاً"); return; }
-        if (link.matches("(?i)^https?://(?:www\\.)?facebook\\.com/share/(?:p|r)/.*")) {
-            progress.setVisibility(View.VISIBLE);
-            status.setText("جارٍ فتح رابط Facebook في WebView لحل رابط المشاركة...");
-            FacebookLinkResolver.resolve(this, link, (resolved, error) -> {
-                if (resolved == null || resolved.isEmpty()) {
-                    progress.setVisibility(View.GONE);
-                    JSONObject failure = new JSONObject();
-                    JSONObject details = new JSONObject();
-                    try {
-                        failure.put("input", link);
-                        failure.put("error", error == null ? "تعذر حل رابط Facebook" : error);
-                        details.put("resolution_method", "android_webview");
-                        details.put("resolved_url", JSONObject.NULL);
-                        failure.put("diagnostics", details);
-                        lastReport = failure.toString(2);
-                    } catch (Exception ignored) {
-                        lastReport = "تعذر إنشاء تقرير التشخيص: " + error;
-                    }
-                    copyReportButton.setVisibility(View.VISIBLE);
-                    status.setText("تعذر تحويل رابط Facebook. انسخ تقرير التشخيص وأرسله لي.\\n" + (error == null ? "" : error));
-                    return;
-                }
-                linkInput.setText(resolved);
-                extractResolvedImages(resolved);
-            });
-            return;
-        }
+        // Try the direct HTTP resolver first. Do not block every Facebook share
+        // URL behind a hidden WebView; the Python bridge follows redirects and
+        // tries Facebook's mobile hosts as well.
         extractResolvedImages(link);
     }
 
