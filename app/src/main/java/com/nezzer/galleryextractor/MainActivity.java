@@ -125,8 +125,8 @@ public class MainActivity extends Activity {
                 PyObject bridge = Python.getInstance().getModule("gallery_dl.android_bridge");
                 PyObject result = bridge.callAttr("extract", link);
                 List<String> urls = new ArrayList<>();
-                for (PyObject value : result.get("urls").asList()) urls.add(value.asString());
-                String error = result.get("error").asString();
+                for (PyObject value : result.get("urls").asList()) urls.add(value.toString());
+                String error = result.get("error").toString();
                 runOnUiThread(() -> {
                     progress.setVisibility(View.GONE);
                     if (urls.isEmpty()) { status.setText("لم يتم العثور على صور.\n" + error); return; }
