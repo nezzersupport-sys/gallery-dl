@@ -170,8 +170,9 @@ public class MainActivity extends Activity {
                     }
                 }
                 JSONArray videoArray = payload.optJSONArray("videos");
-                JSONObject videoHeaders = payload.optJSONObject("video_headers");
-                if (videoHeaders == null) videoHeaders = new JSONObject();
+                JSONObject parsedVideoHeaders = payload.optJSONObject("video_headers");
+                final JSONObject videoHeaders = parsedVideoHeaders != null
+                    ? parsedVideoHeaders : new JSONObject();
                 List<String> videoUrls = new ArrayList<>();
                 if (videoArray != null) {
                     for (int i = 0; i < videoArray.length(); i++) {
