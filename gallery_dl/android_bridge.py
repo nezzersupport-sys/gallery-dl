@@ -60,12 +60,35 @@ def extract(url):
             diagnostics["resolved_url"] = response.url
             diagnostics["http_status"] = response.status_code
             diagnostics["content_type"] = response.headers.get("Content-Type", "")
+            diagnostics["redirect_chain"] = [item.url for item in response.history]
             if "text" in diagnostics["content_type"].lower() or "html" in diagnostics["content_type"].lower():
                 import re
-                match = re.search(r"<title[^>]*>(.*?)</title>", response.text[:200000], re.I | re.S)
+                from html import unescape
+                from urllib.parse import urljoin, urlparse
+                page = response.text[:500000]
+                match = re.search(r"<title[^>]*>(.*?)</title>", page, re.I | re.S)
                 if match:
                     diagnostics["page_title"] = re.sub(r"\s+", " ", match.group(1)).strip()[:180]
-            url = response.url
+
+                # Facebook share links may return an HTML page without an HTTP
+                # redirect. In that case use its canonical/Open Graph post URL.
+                if "facebook.com/share/" in url.lower() and "/share/" in urlparse(response.url).path.lower():
+                    candidates = re.findall(
+                        r'<(?:link|meta)[^>]*(?:rel=["\']canonical["\'][^>]*href=["\']([^"\']+)'
+                        r'|property=["\']og:url["\'][^>]*content=["\']([^"\']+))',
+                        page, re.I
+                    )
+                    for pair in candidates:
+                        candidate = unescape(next((value for value in pair if value), "")).strip()
+                        candidate = urljoin(response.url, candidate)
+                        parts = urlparse(candidate)
+                        if (parts.scheme in ("http", "https")
+                                and (parts.hostname or "").lower().endswith("facebook.com")
+                                and "/share/" not in parts.path.lower()):
+                            diagnostics["resolved_url"] = candidate
+                            diagnostics["facebook_resolution"] = "html_canonical"
+                            break
+            url = diagnostics["resolved_url"]
             response.close()
         except requests.RequestException as exc:
             return _result(
