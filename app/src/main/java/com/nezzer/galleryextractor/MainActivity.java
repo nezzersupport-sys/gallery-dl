@@ -27,6 +27,8 @@ import java.net.HttpURLConnection;
 import java.net.URL;
 import java.util.ArrayList;
 import java.util.List;
+import org.json.JSONArray;
+import org.json.JSONObject;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
@@ -124,9 +126,16 @@ public class MainActivity extends Activity {
             try {
                 PyObject bridge = Python.getInstance().getModule("gallery_dl.android_bridge");
                 PyObject result = bridge.callAttr("extract", link);
+                JSONObject payload = new JSONObject(result.toString());
+                JSONArray imageUrls = payload.optJSONArray("urls");
                 List<String> urls = new ArrayList<>();
-                for (PyObject value : result.get("urls").asList()) urls.add(value.toString());
-                String error = result.get("error").toString();
+                if (imageUrls != null) {
+                    for (int i = 0; i < imageUrls.length(); i++) {
+                        String value = imageUrls.optString(i, "");
+                        if (!value.isEmpty()) urls.add(value);
+                    }
+                }
+                String error = payload.optString("error", "");
                 runOnUiThread(() -> {
                     progress.setVisibility(View.GONE);
                     if (urls.isEmpty()) { status.setText("لم يتم العثور على صور.\n" + error); return; }
