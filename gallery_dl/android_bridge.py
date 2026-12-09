@@ -38,8 +38,15 @@ def extract(url):
         "stdout_lines": 0,
     }
 
-    # Resolve Facebook share URLs and retain HTTP metadata for troubleshooting.
-    if "facebook.com/share/" in url.lower():
+    # Resolve known short/share links before handing them to gallery-dl.
+    # share.google is a Google redirect domain and is not itself an extractor.
+    host = url.lower().split("/", 3)[2] if "://" in url else ""
+    should_resolve = (
+        "facebook.com/share/" in url.lower()
+        or host == "share.google"
+        or host.endswith(".share.google")
+    )
+    if should_resolve:
         try:
             response = requests.get(
                 url,
@@ -57,12 +64,12 @@ def extract(url):
                 import re
                 match = re.search(r"<title[^>]*>(.*?)</title>", response.text[:200000], re.I | re.S)
                 if match:
-                    diagnostics["page_title"] = re.sub(r"\\s+", " ", match.group(1)).strip()[:180]
+                    diagnostics["page_title"] = re.sub(r"\s+", " ", match.group(1)).strip()[:180]
             url = response.url
             response.close()
         except requests.RequestException as exc:
             return _result(
-                error="تعذر فتح رابط مشاركة فيسبوك: {}".format(exc),
+                error="تعذر فتح رابط المشاركة وتحويله إلى الصفحة الأصلية: {}".format(exc),
                 diagnostics=diagnostics,
             )
 
