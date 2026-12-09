@@ -25,54 +25,51 @@ def _result(urls=None, error="", code=0, diagnostics=None):
 
 
 def _facebook_page_image_urls(page):
-    """Extract the first actual Photo media attachment from Facebook post data.
-
-    Do not scan arbitrary page images, Open Graph metadata, or CDN URLs:
-    those commonly point to account icons and page chrome rather than the
-    image attached to the post/ad.
-    """
+    """Extract the first Photo attachment URL from Facebook embedded post data."""
     import re
     from html import unescape
     from urllib.parse import urlparse
 
-    source = (page or "").replace("\\\\/", "/").replace("\\\\u0026", "&")
+    source = (page or "").replace("\\/", "/").replace("\\u0026", "&")
     marker = '"__isMedia":"Photo"'
     position = source.find(marker)
     if position < 0:
+        _facebook_page_image_urls.last_reason = "photo_media_marker_not_found"
         return []
 
-    # gallery-dl's Facebook post parser uses the first Photo media node and
-    # reads its URL before target_group. Keep the same structural boundary.
     end = source.find('"target_group"', position)
     if end < 0:
         next_media = source.find('"__isMedia"', position + len(marker))
-        end = next_media if next_media >= 0 else min(len(source), position + 30000)
+        end = next_media if next_media >= 0 else min(len(source), position + 50000)
     media = source[position:end]
 
-    url_match = re.search(r'"url"\\s*:\\s*"((?:\\\\.|[^"\\\\])*)"', media)
+    # Match the same first-photo media segment used by gallery-dl.
+    url_match = re.search(r'"url"\s*:\s*"((?:\\.|[^"\\])*)"', media)
     if not url_match:
+        _facebook_page_image_urls.last_reason = "photo_media_url_not_found"
         return []
 
     raw_url = url_match.group(1)
     try:
-        image_url = unescape(json.loads('"' + raw_url + '"')).strip()
+        image_url = unescape(json.loads('"' + raw_url + '"' )).strip()
     except Exception:
-        image_url = unescape(raw_url.replace('\\\\/', '/').replace('\\\\u0026', '&')).strip()
+        image_url = unescape(raw_url.replace("\\/", "/").replace("\\u0026", "&")).strip()
 
     parsed = urlparse(image_url)
     host = (parsed.hostname or "").lower()
     if (parsed.scheme not in ("http", "https")
             or not (host.endswith("fbcdn.net") or host.endswith("fbsbx.com"))):
+        _facebook_page_image_urls.last_reason = "photo_media_url_not_facebook_cdn"
         return []
 
-    id_match = re.search(r'"id"\\s*:\\s*"([^"]+)"', media)
-    attachment_id = id_match.group(1) if id_match else ""
-    _facebook_page_image_urls.last_attachment_id = attachment_id
+    id_match = re.search(r'"id"\s*:\s*"([^"]+)"', media)
+    _facebook_page_image_urls.last_attachment_id = id_match.group(1) if id_match else ""
+    _facebook_page_image_urls.last_reason = ""
     return [image_url]
 
 
 _facebook_page_image_urls.last_attachment_id = ""
-
+_facebook_page_image_urls.last_reason = ""
 
 def _facebook_og_image_urls(page):
     """Return public Facebook CDN images advertised by Open Graph metadata."""
@@ -319,7 +316,9 @@ def extract(url):
                     diagnostics["facebook_attachment_id"] = _facebook_page_image_urls.last_attachment_id
                     diagnostics["facebook_attachment_source"] = "__isMedia:Photo"
                     return _result(urls=fallback_images, diagnostics=diagnostics)
-                diagnostics["facebook_fallback_error"] = "No Facebook CDN image found in canonical post HTML"
+                diagnostics["facebook_fallback_error"] = _facebook_page_image_urls.last_reason or "No Facebook CDN image found in canonical post HTML"
+                diagnostics["facebook_photo_marker_count"] = facebook_page_html.count('"__isMedia":"Photo"')
+                diagnostics["facebook_page_has_fbcdn"] = ("fbcdn.net" in facebook_page_html or "fbsbx.com" in facebook_page_html)
             return _result(error=message, code=code, diagnostics=diagnostics)
 
         return _result(urls=found, code=code, diagnostics=diagnostics)
@@ -337,7 +336,9 @@ def extract(url):
                     diagnostics["facebook_attachment_id"] = _facebook_page_image_urls.last_attachment_id
                     diagnostics["facebook_attachment_source"] = "__isMedia:Photo"
                     return _result(urls=fallback_images, diagnostics=diagnostics)
-                diagnostics["facebook_fallback_error"] = "No valid URL in first Photo media attachment"
+                diagnostics["facebook_fallback_error"] = _facebook_page_image_urls.last_reason or "No valid URL in first Photo media attachment"
+                diagnostics["facebook_photo_marker_count"] = facebook_page_html.count('"__isMedia":"Photo"')
+                diagnostics["facebook_page_has_fbcdn"] = ("fbcdn.net" in facebook_page_html or "fbsbx.com" in facebook_page_html)
             except Exception as fallback_exc:
                 diagnostics["facebook_fallback_error"] = "{}: {}".format(
                     type(fallback_exc).__name__, fallback_exc
