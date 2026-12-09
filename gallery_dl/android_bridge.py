@@ -24,6 +24,57 @@ def _result(urls=None, error="", code=0, diagnostics=None):
 
 
 
+def _facebook_page_image_urls(page):
+    """Extract image URLs from Facebook HTML metadata, img tags and embedded JSON."""
+    import re
+    from html.parser import HTMLParser
+    from html import unescape
+    from urllib.parse import urlparse
+
+    class _ImageParser(HTMLParser):
+        def __init__(self):
+            super().__init__()
+            self.images = []
+
+        def add(self, value):
+            value = unescape((value or "").replace("\\\\/", "/").strip())
+            if value.startswith("//"):
+                value = "https:" + value
+            if value and value not in self.images:
+                self.images.append(value)
+
+        def handle_starttag(self, tag, attrs):
+            values = {key.lower(): value for key, value in attrs if key}
+            if tag.lower() == "meta":
+                key = (values.get("property") or values.get("name") or "").lower()
+                if key in ("og:image", "og:image:url", "twitter:image"):
+                    self.add(values.get("content"))
+            elif tag.lower() == "img":
+                self.add(values.get("src"))
+                self.add(values.get("data-src"))
+                self.add(values.get("data-original"))
+                for candidate in (values.get("srcset") or "").split(","):
+                    self.add(candidate.strip().split(" ")[0])
+
+    parser = _ImageParser()
+    parser.feed(page or "")
+    # Facebook frequently embeds CDN image URLs in escaped Relay/Comet JSON
+    # rather than in HTML image tags.
+    raw = (page or "").replace("\\\\/", "/").replace("\\u0026", "&").replace("&amp;", "&")
+    for match in re.findall(r'https?://[^"\\\s<>]+', raw):
+        if "fbcdn.net" in match or "fbsbx.com" in match:
+            parser.add(match.rstrip("),;"))
+    result = []
+    for value in parser.images:
+        parsed = urlparse(value)
+        host = (parsed.hostname or "").lower()
+        if (parsed.scheme in ("http", "https")
+                and (host.endswith("fbcdn.net") or host.endswith("fbsbx.com"))
+                and value not in result):
+            result.append(value)
+    return result[:30]
+
+
 def _facebook_og_image_urls(page):
     """Return public Facebook CDN images advertised by Open Graph metadata."""
     from html.parser import HTMLParser
@@ -193,6 +244,25 @@ def extract(url):
                             break
             url = diagnostics["resolved_url"]
             response.close()
+
+            # The share wrapper may expose only the canonical post URL.
+            # Fetch that post page too: its image data is often embedded in
+            # Comet/Relay JSON and is not present in the wrapper's OG tags.
+            if "facebook.com" in url.lower() and diagnostics.get("facebook_resolution"):
+                try:
+                    post_response = requests.get(
+                        url, allow_redirects=True, timeout=12,
+                        headers=browser_headers,
+                    )
+                    diagnostics["facebook_post_fetch_status"] = post_response.status_code
+                    diagnostics["facebook_post_fetch_url"] = post_response.url
+                    if (post_response.status_code < 400
+                            and "html" in post_response.headers.get("Content-Type", "").lower()):
+                        facebook_page_html = post_response.text[:1500000]
+                        diagnostics["facebook_post_html_length"] = len(facebook_page_html)
+                    post_response.close()
+                except requests.RequestException as post_error:
+                    diagnostics["facebook_post_fetch_error"] = str(post_error)[:180]
         except requests.RequestException as exc:
             return _result(
                 error="تعذر فتح رابط المشاركة وتحويله إلى الصفحة الأصلية: {}".format(exc),
@@ -242,13 +312,13 @@ def extract(url):
             )
             if (("KeyError - 'fbid'" in message or "KeyError: 'fbid'" in message)
                     and facebook_page_html):
-                fallback_images = _facebook_og_image_urls(facebook_page_html)
+                fallback_images = _facebook_page_image_urls(facebook_page_html)
                 if fallback_images:
-                    diagnostics["extraction_method"] = "facebook_og_image_fallback"
+                    diagnostics["extraction_method"] = "facebook_page_html_image_fallback"
                     diagnostics["facebook_fallback_reason"] = "gallery-dl KeyError: fbid"
                     diagnostics["facebook_fallback_images"] = len(fallback_images)
                     return _result(urls=fallback_images, diagnostics=diagnostics)
-                diagnostics["facebook_fallback_error"] = "No Facebook CDN image found in Open Graph metadata"
+                diagnostics["facebook_fallback_error"] = "No Facebook CDN image found in canonical post HTML"
             return _result(error=message, code=code, diagnostics=diagnostics)
 
         return _result(urls=found, code=code, diagnostics=diagnostics)
