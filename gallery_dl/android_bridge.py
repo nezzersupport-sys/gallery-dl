@@ -525,12 +525,12 @@ def extract(url):
     # Facebook Marketplace listings are not supported by gallery-dl.
     # Read the listing page directly and return only large content-photo renditions.
     try:
-        from urllib.parse import urlparse, urlsplit, urlunsplit
+        from urllib.parse import urlparse
         marketplace_parts = urlparse(url)
         is_marketplace_item = (
             (marketplace_parts.hostname or "").lower().endswith("facebook.com")
             and bool(__import__("re").search(
-                r"^/marketplace/item/\\d+/?$", marketplace_parts.path, __import__("re").I
+                r"^/marketplace/item/\d+/?$", marketplace_parts.path, __import__("re").I
             ))
         )
         if is_marketplace_item:
