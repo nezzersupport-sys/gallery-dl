@@ -716,7 +716,7 @@ def extract(url):
                 or input_host == "tiktokv.com" or input_host.endswith(".tiktokv.com")):
             is_tiktok = True
             argv.extend([
-                "--option", "extractor.tiktok.videos=true",
+                "--option", "extractor.tiktok.videos=all",
                 "--option", "extractor.tiktok.audio=false",
                 "--option", "extractor.tiktok.covers=false",
             ])
