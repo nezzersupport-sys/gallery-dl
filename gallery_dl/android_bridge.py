@@ -781,34 +781,45 @@ def extract(url, download_dir=None):
     except Exception as exc:
         diagnostics["google_imgres_error"] = "{}: {}".format(type(exc).__name__, exc)
 
-    # Prefer yt-dlp's dedicated TikTok extractor for signed CDN media URLs.
+    # Use yt-dlp for TikTok and YouTube (including Shorts and shared ad-video URLs).
+    # YouTube in-stream ads that are not independently shareable are not separate video URLs.
     try:
         from urllib.parse import urlsplit
-        tiktok_host = (urlsplit(url).hostname or "").lower()
+        input_host = (urlsplit(url).hostname or "").lower()
         is_tiktok_url = (
-            tiktok_host == "tiktok.com" or tiktok_host.endswith(".tiktok.com")
-            or tiktok_host == "tiktokv.com" or tiktok_host.endswith(".tiktokv.com")
+            input_host == "tiktok.com" or input_host.endswith(".tiktok.com")
+            or input_host == "tiktokv.com" or input_host.endswith(".tiktokv.com")
+        )
+        is_youtube_url = (
+            input_host in ("youtube.com", "www.youtube.com", "m.youtube.com",
+                           "music.youtube.com", "youtu.be", "www.youtu.be",
+                           "youtube-nocookie.com", "www.youtube-nocookie.com")
+            or input_host.endswith(".youtube.com")
         )
     except Exception:
         is_tiktok_url = False
-    if is_tiktok_url:
+        is_youtube_url = False
+
+    if is_tiktok_url or is_youtube_url:
         try:
             import yt_dlp
+            import os
+            platform = "youtube" if is_youtube_url else "tiktok"
             ydl_options = {
                 "quiet": True,
                 "no_warnings": True,
                 "noplaylist": True,
                 "skip_download": not bool(download_dir),
-                "format": "best[ext=mp4]/best",
+                # Prefer a progressive MP4 that Android can decode without ffmpeg.
+                "format": "best[ext=mp4][acodec!=none]/best[ext=mp4]/best",
                 "socket_timeout": 30,
                 "retries": 2,
                 "fragment_retries": 2,
             }
             if download_dir:
-                import os
                 os.makedirs(download_dir, exist_ok=True)
                 ydl_options.update({
-                    "outtmpl": os.path.join(download_dir, "tiktok-%(id)s.%(ext)s"),
+                    "outtmpl": os.path.join(download_dir, platform + "-%(id)s.%(ext)s"),
                     "overwrites": True,
                     "continuedl": False,
                     "nopart": True,
@@ -816,6 +827,23 @@ def extract(url, download_dir=None):
             with yt_dlp.YoutubeDL(ydl_options) as ydl:
                 info = ydl.extract_info(url, download=bool(download_dir))
             if info:
+                cover_urls = []
+                if is_youtube_url:
+                    # Keep the original YouTube thumbnail/cover ahead of extracted frames.
+                    for thumbnail in sorted(
+                            info.get("thumbnails") or [],
+                            key=lambda item: (item.get("preference") or 0,
+                                              item.get("width") or 0,
+                                              item.get("height") or 0),
+                            reverse=True):
+                        image_url = thumbnail.get("url")
+                        if image_url and image_url not in cover_urls:
+                            cover_urls.append(image_url)
+                    main_thumbnail = info.get("thumbnail")
+                    if main_thumbnail and main_thumbnail not in cover_urls:
+                        cover_urls.insert(0, main_thumbnail)
+                    cover_urls = cover_urls[:3]
+
                 if download_dir:
                     downloaded_path = ""
                     for requested in info.get("requested_downloads") or []:
@@ -829,17 +857,20 @@ def extract(url, download_dir=None):
                             downloaded_path = prepared_path
                     if downloaded_path:
                         downloaded_size = os.path.getsize(downloaded_path)
-                        diagnostics["extraction_method"] = "yt_dlp_tiktok_native_download"
+                        diagnostics["extraction_method"] = "yt_dlp_" + platform + "_native_download"
                         diagnostics["yt_dlp_extractor"] = info.get("extractor_key", "")
+                        diagnostics["yt_dlp_video_id"] = info.get("id", "")
                         diagnostics["yt_dlp_downloaded_bytes"] = downloaded_size
                         if downloaded_size >= 1024:
                             return _result(
+                                urls=cover_urls,
                                 video_file=downloaded_path,
                                 diagnostics=diagnostics,
                             )
-                        diagnostics["yt_dlp_error"] = "Downloaded TikTok file is unexpectedly small"
+                        diagnostics["yt_dlp_error"] = "Downloaded video file is unexpectedly small"
                     else:
                         diagnostics["yt_dlp_error"] = "yt-dlp completed without a local video file"
+
                 video_candidates = []
                 for media in info.get("requested_formats") or []:
                     media_url = media.get("url")
@@ -855,15 +886,18 @@ def extract(url, download_dir=None):
                     if media_url and media_url not in video_candidates:
                         video_candidates.append(media_url)
                 if video_candidates:
-                    diagnostics["extraction_method"] = "yt_dlp_tiktok_direct_media"
+                    diagnostics["extraction_method"] = "yt_dlp_" + platform + "_direct_media"
                     diagnostics["yt_dlp_video_url_count"] = len(video_candidates)
                     diagnostics["yt_dlp_extractor"] = info.get("extractor_key", "")
+                    diagnostics["yt_dlp_video_id"] = info.get("id", "")
+                    diagnostics["yt_dlp_cover_count"] = len(cover_urls)
                     return _result(
+                        urls=cover_urls,
                         videos=video_candidates,
                         video_headers=info.get("http_headers") or {},
                         diagnostics=diagnostics,
                     )
-            diagnostics["yt_dlp_error"] = "TikTok extractor returned no direct video URL"
+            diagnostics["yt_dlp_error"] = platform + " extractor returned no playable video"
         except Exception as ytdlp_error:
             diagnostics["yt_dlp_error"] = "{}: {}".format(
                 type(ytdlp_error).__name__, str(ytdlp_error)[:240]
