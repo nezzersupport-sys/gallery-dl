@@ -134,6 +134,27 @@ public class MainActivity extends Activity {
     private void extractImages() {
         String link = linkInput.getText().toString().trim();
         if (link.isEmpty()) { linkInput.setError("أدخل الرابط أولاً"); return; }
+        if (link.matches("(?i)^https?://(?:www\\.)?facebook\\.com/share/(?:p|r)/.*")) {
+            progress.setVisibility(View.VISIBLE);
+            status.setText("جارٍ فتح رابط Facebook في WebView لحل رابط المشاركة...");
+            FacebookLinkResolver.resolve(this, link, (resolved, error) -> {
+                if (resolved == null || resolved.isEmpty()) {
+                    progress.setVisibility(View.GONE);
+                    lastReport = "{\\n  \\"input\\": \\"" + link.replace("\\", "\\\\").replace("\\"", "\\\\\\"") +
+                        "\\",\\n  \\"error\\": \\"" + (error == null ? "تعذر حل رابط Facebook" : error) + "\\",\\n  \\"diagnostics\\": {\\n    \\"resolution_method\\": \\"android_webview\\",\\n    \\"resolved_url\\": null\\n  }\\n}";
+                    copyReportButton.setVisibility(View.VISIBLE);
+                    status.setText("تعذر تحويل رابط Facebook. انسخ تقرير التشخيص وأرسله لي.\\n" + (error == null ? "" : error));
+                    return;
+                }
+                linkInput.setText(resolved);
+                extractResolvedImages(resolved);
+            });
+            return;
+        }
+        extractResolvedImages(link);
+    }
+
+    private void extractResolvedImages(String link) {
         grid.removeAllViews();
         progress.setVisibility(View.VISIBLE);
         status.setText("جارٍ تحليل الرابط واستخراج الصور...");
