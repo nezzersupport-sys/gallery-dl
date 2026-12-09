@@ -148,7 +148,7 @@ public class MainActivity extends Activity {
         executor.execute(() -> {
             try {
                 PyObject bridge = Python.getInstance().getModule("gallery_dl.android_bridge");
-                PyObject result = bridge.callAttr("extract", link);
+                PyObject result = bridge.callAttr("extract", link, new File(getCacheDir(), "tiktok").getAbsolutePath());
                 if (result == null) {
                     throw new IllegalStateException(
                         "Python bridge returned null from extract(); no JSON result was received."
@@ -169,6 +169,7 @@ public class MainActivity extends Activity {
                         if (!value.isEmpty()) urls.add(value);
                     }
                 }
+                String downloadedVideoPath = payload.optString("video_file", "");
                 JSONArray videoArray = payload.optJSONArray("videos");
                 JSONObject parsedVideoHeaders = payload.optJSONObject("video_headers");
                 final JSONObject videoHeaders = parsedVideoHeaders != null
@@ -191,12 +192,20 @@ public class MainActivity extends Activity {
                 String reportText = report.toString(2);
                 runOnUiThread(() -> {
                     progress.setVisibility(View.GONE);
+                    if (urls.isEmpty() && !downloadedVideoPath.isEmpty()) {
+                        lastReport = reportText;
+                        copyReportButton.setText("نسخ تقرير التشخيص");
+                        copyReportButton.setVisibility(View.VISIBLE);
+                        status.setText("تم تنزيل فيديو TikTok عبر yt-dlp. جارٍ استخراج اللقطات الذكية...");
+                        processTikTokVideo(videoUrls, videoHeaders, downloadedVideoPath);
+                        return;
+                    }
                     if (urls.isEmpty() && !videoUrls.isEmpty()) {
                         lastReport = reportText;
                         copyReportButton.setText("نسخ تقرير التشخيص");
                         copyReportButton.setVisibility(View.VISIBLE);
                         status.setText("تم العثور على فيديو. جارٍ استخراج اللقطات الذكية منه...");
-                        processTikTokVideo(videoUrls, videoHeaders);
+                        processTikTokVideo(videoUrls, videoHeaders, "");
                         return;
                     }
                     if (urls.isEmpty()) {
@@ -243,7 +252,7 @@ public class MainActivity extends Activity {
 
     // Download a TikTok video temporarily, then select representative frames
     // with Android's built-in decoder. No FFmpeg binary or external service.
-    private void processTikTokVideo(List<String> addresses, JSONObject videoHeaders) {
+    private void processTikTokVideo(List<String> addresses, JSONObject videoHeaders, String downloadedVideoPath) {
         final String inputLink = linkInput.getText().toString().trim();
         executor.execute(() -> {
             File videoFile = null;
@@ -258,6 +267,18 @@ public class MainActivity extends Activity {
                 String lastCandidateError = "لم يُرجع TikTok رابط فيديو صالحاً.";
                 boolean validVideoFound = false;
                 int candidateIndex = 0;
+                if (downloadedVideoPath != null && !downloadedVideoPath.isEmpty()) {
+                    File localDownload = new File(downloadedVideoPath);
+                    if (localDownload.isFile() && localDownload.length() >= 1024) {
+                        videoFile = localDownload;
+                        validVideoFound = true;
+                        videoDiagnostics.put("download_method", "yt_dlp_python_native");
+                        videoDiagnostics.put("downloaded_bytes", localDownload.length());
+                    } else {
+                        throw new Exception("لم يُنشئ yt-dlp ملف فيديو محلياً صالحاً.");
+                    }
+                }
+                if (!validVideoFound) {
                 for (String address : addresses) {
                     candidateIndex++;
                     HttpURLConnection connection = null;
@@ -352,6 +373,7 @@ public class MainActivity extends Activity {
                 if (!validVideoFound) {
                     videoDiagnostics.put("video_candidates_exhausted", true);
                     throw new Exception("لم ينجح أي رابط فيديو بديل من TikTok: " + lastCandidateError);
+                }
                 }
 
                 retriever.setDataSource(videoFile.getAbsolutePath());
