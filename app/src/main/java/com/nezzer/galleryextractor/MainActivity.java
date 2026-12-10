@@ -422,6 +422,8 @@ public class MainActivity extends Activity {
         final String[] pageTitle = { "" };
         final String[] finalPageUrl = { link };
         final int[] sourceLength = { 0 };
+        final String[] completeSourceSnapshot = { "" };
+        final String[] sourceArtifactPath = { "" };
         final int[] sourcePhotoTypeCount = { 0 };
         final int[] rawIsMediaCount = { 0 }, rawPhotoSetCount = { 0 }, rawOriginalIdCount = { 0 }, rawTypenameCount = { 0 }, rawViewerCount = { 0 };
         final int[] srcIsMediaCount = { 0 }, srcPhotoSetCount = { 0 }, srcOriginalIdCount = { 0 }, srcTypenameCount = { 0 }, srcViewerCount = { 0 };
@@ -495,7 +497,15 @@ public class MainActivity extends Activity {
             + "rawIsMedia:rawIsMedia,rawPhotoSet:rawPhotoSet,rawOriginalId:rawOriginalId,rawTypename:rawTypename,rawViewer:rawViewer,"
             + "srcIsMedia:srcIsMedia,srcPhotoSet:srcPhotoSet,srcOriginalId:srcOriginalId,srcTypename:srcTypename,srcViewer:srcViewer,"
             + "broad:broad,scriptCount:scripts.length,inlineScriptChars:inlineScriptChars,scriptSources:scriptSrc,resourceHints:resources,"
-            + "sourceLength:html.length,title:document.title,url:location.href});})()";
+            + "var inlineScripts=[];for(var si2=0;si2<scripts.length;si2++){var st=scripts[si2].textContent||'';if(st&&inlineScripts.length<120)inlineScripts.push(st.slice(0,250000));}"
+            + "var net=window.__nezzerNetworkLog||[];"
+            + "return JSON.stringify({sourcePhotoUrls:out,photoSet:photoSet,originalContentId:originalId,"
+            + "originalContentOwnerId:ownerId,photoNodeCount:photoNodes,photoTypeCount:photoTypeCount,"
+            + "ownerMatchCount:ownerMatchCount,viewerImageCount:viewerCount,imageUriCount:imageCount,"
+            + "rawIsMedia:rawIsMedia,rawPhotoSet:rawPhotoSet,rawOriginalId:rawOriginalId,rawTypename:rawTypename,rawViewer:rawViewer,"
+            + "srcIsMedia:srcIsMedia,srcPhotoSet:srcPhotoSet,srcOriginalId:srcOriginalId,srcTypename:srcTypename,srcViewer:srcViewer,"
+            + "broad:broad,scriptCount:scripts.length,inlineScriptChars:inlineScriptChars,scriptSources:scriptSrc,resourceHints:resources,"
+            + "sourceLength:html.length,title:document.title,url:location.href,fullHtml:html,inlineScripts:inlineScripts,networkLog:net});})()";
 
         collectPass[0] = () -> {
             if (completed[0] || !isCurrentSearch(generation)) return;
@@ -515,6 +525,7 @@ public class MainActivity extends Activity {
                         pass[0] = 13;
                     }
                     sourceLength[0] = result.optInt("sourceLength", sourceLength[0]);
+                    try { JSONObject snapshot = new JSONObject(); snapshot.put("url", result.optString("url", "")); snapshot.put("title", result.optString("title", "")); snapshot.put("html", result.optString("fullHtml", "")); snapshot.put("inline_scripts", result.optJSONArray("inlineScripts") != null ? result.optJSONArray("inlineScripts") : new JSONArray()); snapshot.put("network_log", result.optJSONArray("networkLog") != null ? result.optJSONArray("networkLog") : new JSONArray()); completeSourceSnapshot[0] = snapshot.toString(); } catch (Exception ignored) {}
                     sourcePhotoTypeCount[0] = result.optInt("photoTypeCount", sourcePhotoTypeCount[0]);
                     rawIsMediaCount[0] = result.optInt("rawIsMedia", rawIsMediaCount[0]);
                     rawPhotoSetCount[0] = result.optInt("rawPhotoSet", rawPhotoSetCount[0]);
@@ -544,6 +555,15 @@ public class MainActivity extends Activity {
                 completed[0] = true;
                 cleanup.run();
                 if (!isCurrentSearch(generation)) return;
+                if (!completeSourceSnapshot[0].isEmpty()) {
+                    try {
+                        File sourceDir = new File(getCacheDir(), "facebook-source");
+                        if (!sourceDir.exists()) sourceDir.mkdirs();
+                        File sourceFile = new File(sourceDir, "facebook-source-" + generation + ".json");
+                        try (FileOutputStream output = new FileOutputStream(sourceFile)) { output.write(completeSourceSnapshot[0].getBytes(java.nio.charset.StandardCharsets.UTF_8)); }
+                        sourceArtifactPath[0] = sourceFile.getAbsolutePath();
+                    } catch (Exception ignored) {}
+                }
                 progress.setVisibility(View.GONE);
                 JSONObject report = new JSONObject();
                 try {
@@ -557,6 +577,8 @@ public class MainActivity extends Activity {
                     report.put("source_attachment_type", "PhotoSetAttachment");
                     report.put("source_analysis_only", true);
                     report.put("source_code_length", sourceLength[0]);
+                    report.put("complete_source_artifact", sourceArtifactPath[0]);
+                    report.put("complete_source_json_length", completeSourceSnapshot[0].length());
                     report.put("source_photo_type_count", sourcePhotoTypeCount[0]);
                     report.put("raw_is_media_count", rawIsMediaCount[0]);
                     report.put("raw_photo_set_count", rawPhotoSetCount[0]);
@@ -634,6 +656,11 @@ public class MainActivity extends Activity {
                 if (request != null && request.isForMainFrame()) {
                     loadError[0] = "HTTP " + response.getStatusCode() + " at " + request.getUrl();
                 }
+            }
+            @Override public void onPageStarted(WebView view, String loadedUrl, Bitmap favicon) {
+                super.onPageStarted(view, loadedUrl, favicon);
+                String hook = "(function(){if(window.__nezzerHooked)return;window.__nezzerHooked=true;window.__nezzerNetworkLog=[];var log=function(o){try{if(window.__nezzerNetworkLog.length<250)window.__nezzerNetworkLog.push(o)}catch(e){}};var f=window.fetch;if(f)window.fetch=function(){var a=arguments;return f.apply(this,a).then(function(r){try{var u=(a[0]&&a[0].url)||a[0]||r.url;r.clone().text().then(function(t){log({kind:'fetch',url:String(u),status:r.status,body:t.slice(0,300000)})}).catch(function(){log({kind:'fetch',url:String(u),status:r.status})})}catch(e){}return r})};var o=XMLHttpRequest.prototype.open,s=XMLHttpRequest.prototype.send;XMLHttpRequest.prototype.open=function(m,u){this.__nz={method:m,url:u};return o.apply(this,arguments)};XMLHttpRequest.prototype.send=function(){this.addEventListener('load',function(){try{var t=this.responseType===''||this.responseType==='text'?this.responseText:'['+this.responseType+']';log({kind:'xhr',method:this.__nz&&this.__nz.method,url:this.responseURL||(this.__nz&&this.__nz.url),status:this.status,body:String(t).slice(0,300000)})}catch(e){} });return s.apply(this,arguments)}})();";
+                view.evaluateJavascript(hook, null);
             }
             @Override public void onPageFinished(WebView view, String loadedUrl) {
                 if (completed[0] || !isCurrentSearch(generation)) return;
