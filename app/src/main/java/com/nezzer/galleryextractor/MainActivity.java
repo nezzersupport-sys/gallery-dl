@@ -208,10 +208,17 @@ public class MainActivity extends Activity {
         copyReportButton.setVisibility(View.GONE);
         copyReportButton.setOnClickListener(v -> {
             if (lastReport.isEmpty()) return;
-            android.content.ClipboardManager clipboard =
-                (android.content.ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
-            clipboard.setPrimaryClip(android.content.ClipData.newPlainText("Nezzer extraction report", lastReport));
-            status.setText(status.getText() + "\\nتم نسخ التقرير. أرسله هنا.");
+            try {
+                android.content.ClipboardManager clipboard =
+                    (android.content.ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
+                if (clipboard == null) throw new IllegalStateException("Clipboard service unavailable");
+                String safeReport = lastReport.length() > 40000
+                    ? lastReport.substring(0, 40000) + "\\n[report truncated]" : lastReport;
+                clipboard.setPrimaryClip(android.content.ClipData.newPlainText("Nezzer extraction report", safeReport));
+                status.setText("تم نسخ تقرير التشخيص. أرسله هنا.");
+            } catch (Exception e) {
+                status.setText("تعذر نسخ التقرير: " + e.getClass().getSimpleName());
+            }
         });
         page.addView(copyReportButton, new LinearLayout.LayoutParams(-1, dp(48)));
 
@@ -492,7 +499,9 @@ public class MainActivity extends Activity {
             + "photoNodes++;}at+=token.length;}}"
             + "var out=Object.keys(best).map(function(k){return best[k].url;}),domOut=[];"
             + "try{var roots=[].slice.call(document.querySelectorAll('[role=\"article\"],article'));var root=null,rootScore=-1;"
-            + "if(originalId){for(var ri2=0;ri2<roots.length;ri2++){var candidateRoot=roots[ri2],candidateHtml=candidateRoot.innerHTML||'';if(candidateHtml.indexOf(originalId)<0)continue;var score=(candidateHtml.match(/media-vc-image/g)||[]).length;if(score>rootScore){root=candidateRoot;rootScore=score;}}}"
+            + "for(var ri2=0;ri2<roots.length;ri2++){var candidateRoot=roots[ri2],candidateHtml=candidateRoot.innerHTML||'',candidateImgs=[].slice.call(candidateRoot.querySelectorAll('img')),score=0;"
+            + "for(var ci=0;ci<candidateImgs.length;ci++){var cw=candidateImgs[ci].naturalWidth||candidateImgs[ci].width||0,ch=candidateImgs[ci].naturalHeight||candidateImgs[ci].height||0,ca=(candidateImgs[ci].alt||'').toLowerCase();if(cw>=220&&ch>=220&&!/profile|cover|group photo/.test(ca))score+=1;}"
+            + "if(originalId&&candidateHtml.indexOf(originalId)>=0)score+=1000;if(score>rootScore&&score>0){root=candidateRoot;rootScore=score;}}"
             + "if(root){var imgs=[].slice.call(root.querySelectorAll('img'));for(var di=0;di<imgs.length;di++){var im=imgs[di],iw=im.naturalWidth||im.width||0,ih=im.naturalHeight||im.height||0;if(iw<220||ih<220)continue;"
             + "var alt=(im.alt||'').toLowerCase(),marker=((im.getAttribute('data-visualcompletion')||'')+' '+(im.getAttribute('data-imgperflogname')||'')).toLowerCase();if(/profile|cover|group photo/.test(alt+' '+marker))continue;"
             + "var anchor=im.closest('a[href]');if(anchor&&((anchor.href.indexOf('/groups/')>=0)||(anchor.href.indexOf('profile.php')>=0))&&anchor.href.indexOf(originalId)<0)continue;"
@@ -602,7 +611,14 @@ public class MainActivity extends Activity {
                     report.put("source_original_content_id_count", srcOriginalIdCount[0]);
                     report.put("source_typename_count", srcTypenameCount[0]);
                     report.put("source_viewer_image_count_raw", srcViewerCount[0]);
-                    report.put("source_probe", new JSONObject(extraSourceDiagnostics[0]));
+                    try {
+                        JSONObject probe = new JSONObject(extraSourceDiagnostics[0]);
+                        JSONObject compactProbe = new JSONObject();
+                        String[] keys = {"url","title","photoSet","originalContentId","originalContentOwnerId","photoNodeCount","photoTypeCount","ownerMatchCount","viewerImageCount","imageUriCount","scriptCount","sourceLength"};
+                        for (String key : keys) if (probe.has(key)) compactProbe.put(key, probe.opt(key));
+                        compactProbe.put("domPhotoCount", collected.size());
+                        report.put("source_probe", compactProbe);
+                    } catch (Exception ignored) { report.put("source_probe", new JSONObject()); }
                     report.put("source_owner_match_count", sourceOwnerMatchCount[0]);
                     report.put("source_viewer_image_count", sourceViewerCount[0]);
                     report.put("source_image_uri_count", sourceImageCount[0]);
