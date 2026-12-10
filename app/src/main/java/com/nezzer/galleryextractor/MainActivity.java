@@ -448,28 +448,30 @@ public class MainActivity extends Activity {
             + "var photoSet=/PhotoSetAttachment/.test(source)&&/original_content_id/.test(source);"
             + "var originalId=(source.match(/original_content_id.{0,40}?(\\d{8,})/)||[])[1]||'';"
             + "var ownerId=(source.match(/original_content_owner_id.{0,40}?(\\d{5,})/)||[])[1]||'';"
-            + "var best={},marker='\\\"__isMedia\\\":\\\"Photo\\\"',at=0,photoNodes=0;"
-            + "function add(raw){try{var u=raw.replace(/&amp;/g,'&').replace(/&#38;/g,'&');"
+            + "var best={},at=0,photoNodes=0,photoTypeCount=0,ownerMatchCount=0,viewerCount=0,imageCount=0;"
+            + "function add(raw){try{var u=raw.replace(/&amp;/g,'&').replace(/&#38;/g,'&').replace(/\\\\\\//g,'/');"
             + "var x=new URL(u,location.href),h=x.hostname.toLowerCase(),p=x.pathname;"
             + "if(!h.endsWith('fbcdn.net')||!/\\/v\\/t39\\.30808-6\\//.test(p))return;"
             + "var m=p.match(/_(\\d{13,})_\\d+_n\\./);if(!m)return;"
             + "var id=m[1],dim=(x.search.match(/[?&]cstp=mx(\\d+)x(\\d+)/)||[]),score=dim.length?Number(dim[1])*Number(dim[2]):0;"
             + "if(!best[id]||score>best[id].score)best[id]={url:x.href,score:score};"
             + "}catch(e){}}"
-            + "if(photoSet&&ownerId){while((at=source.indexOf(marker,at))>=0){"
-            + "var nodeStart=source.lastIndexOf('\\\"__typename\\\":\\\"Photo\\\"',at);"
-            + "var ownerToken='\\\"owner\\\":{\\\"__typename\\\":\\\"User\\\",\\\"id\\\":\\\"'+ownerId+'\\\"}';"
-            + "var ownerAt=source.indexOf(ownerToken,at);"
-            + "if(nodeStart>=0&&ownerAt>at&&ownerAt-at<1200){"
-            + "var segment=source.slice(nodeStart,ownerAt+ownerToken.length);"
-            + "var viewer=segment.match(/\\\"viewer_image\\\":{\\\"height\\\":\\d+,\\\"width\\\":\\d+,\\\"uri\\\":\\\"([^\\\"]+)\\\"/);"
-            + "var image=segment.match(/\\\"image\\\":{\\\"uri\\\":\\\"([^\\\"]+)\\\"/);"
-            + "if(viewer)add(viewer[1]);else if(image)add(image[1]);photoNodes++;}"
-            + "at+=marker.length;}}"
+            + "if(photoSet&&ownerId){var token='\\\"__typename\\\":\\\"Photo\\\"';"
+            + "while((at=source.indexOf(token,at))>=0){photoTypeCount++;"
+            + "var next=source.indexOf(token,at+token.length);"
+            + "var end=next>at&&next-at<12000?next:Math.min(source.length,at+12000);"
+            + "var segment=source.slice(at,end);"
+            + "var ownerRe=new RegExp('\\\"owner\\\"\\\\s*:\\\\s*\\\\{[^}]{0,500}\\\"id\\\"\\\\s*:\\\\s*\\\"'+ownerId+'\\\"');"
+            + "if(ownerRe.test(segment)){ownerMatchCount++;"
+            + "var viewer=segment.match(/\\\"viewer_image\\\"\\\\s*:\\\\s*\\\\{[^}]{0,500}?\\\"uri\\\"\\\\s*:\\\\s*\\\"([^\\\"]+)\\\"/);"
+            + "var image=segment.match(/\\\"image\\\"\\\\s*:\\\\s*\\\\{[^}]{0,500}?\\\"uri\\\"\\\\s*:\\\\s*\\\"([^\\\"]+)\\\"/);"
+            + "if(viewer){viewerCount++;add(viewer[1]);}else if(image){imageCount++;add(image[1]);}"
+            + "photoNodes++;}at+=token.length;}}"
             + "var out=Object.keys(best).map(function(k){return best[k].url;});"
             + "return JSON.stringify({sourcePhotoUrls:out,photoSet:photoSet,originalContentId:originalId,"
-            + "originalContentOwnerId:ownerId,photoNodeCount:photoNodes,sourceLength:html.length,"
-            + "title:document.title,url:location.href});})()";
+            + "originalContentOwnerId:ownerId,photoNodeCount:photoNodes,photoTypeCount:photoTypeCount,"
+            + "ownerMatchCount:ownerMatchCount,viewerImageCount:viewerCount,imageUriCount:imageCount,"
+            + "sourceLength:html.length,title:document.title,url:location.href});})()";
 
         collectPass[0] = () -> {
             if (completed[0] || !isCurrentSearch(generation)) return;
@@ -513,6 +515,8 @@ public class MainActivity extends Activity {
                     report.put("source_attachment_type", "PhotoSetAttachment");
                     report.put("source_analysis_only", true);
                     report.put("source_code_length", sourceLength[0]);
+                    report.put("source_photo_node_count", 0);
+                    report.put("source_owner_match_count", 0);
                     report.put("page_title", pageTitle[0]);
                     report.put("final_url", finalPageUrl[0]);
                     report.put("webview_load_error", loadError[0]);
