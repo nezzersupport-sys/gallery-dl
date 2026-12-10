@@ -1219,7 +1219,7 @@ def extract(url, download_dir=None):
             input_host = (urlsplit(url).hostname or "").lower()
         except Exception:
             input_host = ""
-        if (pinterest_input:
+        if pinterest_input:
             # A single-pin lookup needs only one Pinterest API request.
             # Avoid long default retry/backoff delays when Pinterest is slow.
             argv.extend([
