@@ -323,7 +323,7 @@ def _instagram_post_image_urls(page):
         "instagram_html_display_url_keys": len(re.findall(r"display_url", raw, re.I)),
         "instagram_html_image_versions_keys": len(re.findall(r"image_versions2", raw, re.I)),
         "instagram_html_carousel_keys": len(re.findall(r"carousel_media", raw, re.I)),
-        "instagram_html_cdn_url_count": len(re.findall(r"https?[^\"' ]{0,500}(?:cdninstagram\\.com|fbcdn\\.net)", raw, re.I)),
+        "instagram_html_cdn_url_count": len(re.findall(r"https?[^\"' ]{0,500}(?:cdninstagram\.com|fbcdn\.net)", raw, re.I)),
     }
 
     def add(value):
