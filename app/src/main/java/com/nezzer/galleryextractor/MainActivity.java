@@ -276,7 +276,7 @@ public class MainActivity extends Activity {
                         + "if(p.indexOf('rsrc.php')>=0||p.indexOf('/profile_pic')>=0)return;"
                         + "if(!(p.indexOf('/t51.')>=0||p.indexOf('/t39.')>=0||/\\.(jpg|jpeg|png|webp|avif)$/i.test(p)))return;"
                         + "if(!seen[u]){seen[u]=1;out.push(u);}}catch(e){}}"
-                        + "document.querySelectorAll('meta[property=\\\"og:image\\\"],meta[name=\\\"twitter:image\\\"]').forEach(function(e){add(e.content)});"
+                        + "document.querySelectorAll(\"meta[property='og:image'],meta[name='twitter:image']\").forEach(function(e){add(e.content)});"
                         + "document.querySelectorAll('img').forEach(function(e){"
                         + "if(e.naturalWidth>=200&&e.naturalHeight>=200)add(e.currentSrc||e.src);"
                         + "var ss=e.getAttribute('srcset')||'';ss.split(',').forEach(function(v){add(v.trim().split(' ')[0])});});"
