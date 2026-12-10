@@ -585,8 +585,10 @@ public class MainActivity extends Activity {
                     sampledFrames++;
 
                     boolean reject = false;
+                    long candidateMinimumGapMs = candidate.timeMs < initialWindowMs
+                        ? 1500L : minimumFrameGapMs;
                     for (FrameCandidate accepted : selectedCandidates) {
-                        if (candidate.timeMs - accepted.timeMs < minimumFrameGapMs
+                        if (candidate.timeMs - accepted.timeMs < candidateMinimumGapMs
                                 || isSimilarFrame(accepted.signature, candidate.signature)) {
                             reject = true;
                             break;
@@ -632,8 +634,10 @@ public class MainActivity extends Activity {
                         FrameCandidate candidate = current.get(0);
                         sampledFrames++;
                         boolean reject = false;
+                        long candidateMinimumGapMs = candidate.timeMs < initialWindowMs
+                            ? 1500L : minimumFrameGapMs;
                         for (FrameCandidate accepted : selectedCandidates) {
-                            if (candidate.timeMs - accepted.timeMs < minimumFrameGapMs
+                            if (candidate.timeMs - accepted.timeMs < candidateMinimumGapMs
                                     || isSimilarFrame(accepted.signature, candidate.signature)) {
                                 reject = true;
                                 break;
