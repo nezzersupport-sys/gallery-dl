@@ -1,6 +1,12 @@
 name: Facebook Group Link Probe
 
 on:
+  push:
+    branches:
+      - research/facebook-group-page-photo-extraction
+    paths:
+      - "tools/facebook_group_probe.py"
+      - ".github/workflows/facebook-group-link-probe.yml"
   workflow_dispatch:
     inputs:
       url:
@@ -17,7 +23,23 @@ permissions:
   contents: read
 
 jobs:
+  syntax-check:
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: research/facebook-group-page-photo-extraction
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Compile and smoke-test
+        run: |
+          python -m py_compile tools/facebook_group_probe.py
+          python tools/facebook_group_probe.py --help
+
   probe:
+    if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
