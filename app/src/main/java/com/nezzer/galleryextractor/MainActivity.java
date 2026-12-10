@@ -346,8 +346,7 @@ public class MainActivity extends Activity {
                         copyReportButton.setVisibility(View.VISIBLE);
                         status.setText("تم تنزيل الفيديو عبر yt-dlp. جارٍ استخراج اللقطات الذكية...");
                         processTikTokVideo(videoUrls, videoHeaders, downloadedVideoPath, urls, generation);
-                        return;
-                    }
+                        return;                    }
                     if (urls.isEmpty() && !videoUrls.isEmpty()) {
                         lastReport = reportText;
                         copyReportButton.setText("نسخ تقرير التشخيص");
@@ -418,6 +417,13 @@ public class MainActivity extends Activity {
         final String[] pageTitle = { "" };
         final String[] finalPageUrl = { link };
         final int[] sourceLength = { 0 };
+        final String[] loadError = { "" };
+        final int[] fallbackIndex = { 0 };
+        final String[] fallbackUrls = {
+            link.replace("www.facebook.com", "m.facebook.com"),
+            link.replace("www.facebook.com", "touch.facebook.com"),
+            link.replace("www.facebook.com", "mbasic.facebook.com")
+        };
         final Runnable[] collectPass = new Runnable[1];
 
         Runnable cleanup = () -> {
@@ -526,13 +532,6 @@ public class MainActivity extends Activity {
             });
         };
 
-        final String[] loadError = { "" };
-        final int[] fallbackIndex = { 0 };
-        final String[] fallbackUrls = {
-            link.replace("www.facebook.com", "m.facebook.com"),
-            link.replace("www.facebook.com", "touch.facebook.com"),
-            link.replace("www.facebook.com", "mbasic.facebook.com")
-        };
         webView.setWebViewClient(new WebViewClient() {
             private boolean tryFallback(WebView view) {
                 while (fallbackIndex[0] < fallbackUrls.length) {
@@ -542,8 +541,7 @@ public class MainActivity extends Activity {
                     view.loadUrl(next);
                     return true;
                 }
-                return false;
-            }
+                return false;            }
             @Override public void onReceivedError(WebView view, int errorCode, String description, String failingUrl) {
                 if (completed[0] || !isCurrentSearch(generation)) return;
                 loadError[0] = "code=" + errorCode + ", description=" + description + ", url=" + failingUrl;
