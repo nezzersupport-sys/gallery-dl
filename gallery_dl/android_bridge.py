@@ -930,11 +930,27 @@ def extract(url, download_dir=None):
                 "Cache-Control": "no-cache",
                 "Referer": "https://www.instagram.com/",
             }
+            # Establish an anonymous public-web session first. Instagram may
+            # return a generic login shell to a first isolated request, while
+            # the browser obtains anonymous cookies from the homepage before
+            # opening a public post. This does not use account credentials or
+            # private/session-only endpoints.
+            instagram_session = requests.Session()
+            homepage_response = instagram_session.get(
+                "https://www.instagram.com/",
+                allow_redirects=True, timeout=18,
+                headers=instagram_headers,
+            )
+            diagnostics["instagram_homepage_http_status"] = homepage_response.status_code
+            diagnostics["instagram_homepage_final_url"] = homepage_response.url
+            diagnostics["instagram_anonymous_cookie_count"] = len(instagram_session.cookies)
+            homepage_response.close()
+
             for attempt_name, attempt_url in (
                 ("page", public_post_url),
                 ("embed", embed_url),
             ):
-                instagram_response = requests.get(
+                instagram_response = instagram_session.get(
                     attempt_url, allow_redirects=True, timeout=18,
                     headers=instagram_headers,
                 )
