@@ -53,6 +53,8 @@ public class MainActivity extends Activity {
     private volatile long searchGeneration = 0;
     private WebView activeInstagramWebView;
     private Handler activeInstagramHandler;
+    private WebView activeFacebookWebView;
+    private Handler activeFacebookHandler;
     private final Set<HttpURLConnection> activeConnections =
         Collections.newSetFromMap(new ConcurrentHashMap<>());
     private volatile MediaMetadataRetriever activeVideoRetriever;
@@ -84,6 +86,19 @@ public class MainActivity extends Activity {
         if (activeInstagramWebView != null) {
             WebView old = activeInstagramWebView;
             activeInstagramWebView = null;
+            try {
+                old.stopLoading();
+                if (old.getParent() instanceof ViewGroup) ((ViewGroup) old.getParent()).removeView(old);
+                old.destroy();
+            } catch (Exception ignored) {}
+        }
+        if (activeFacebookHandler != null) {
+            activeFacebookHandler.removeCallbacksAndMessages(null);
+            activeFacebookHandler = null;
+        }
+        if (activeFacebookWebView != null) {
+            WebView old = activeFacebookWebView;
+            activeFacebookWebView = null;
             try {
                 old.stopLoading();
                 if (old.getParent() instanceof ViewGroup) ((ViewGroup) old.getParent()).removeView(old);
@@ -246,6 +261,15 @@ public class MainActivity extends Activity {
             return;
         }
 
+        // Public Facebook share/group posts are rendered in a hidden WebView first.
+        // This mirrors the previously successful browser-DOM extraction, without
+        // showing a browser UI or asking the user to sign in.
+        if (isFacebookGroupPostLink(link)) {
+            status.setText("جارٍ استخراج صور منشور Facebook...");
+            extractFacebookGroupPostHiddenWebView(link, generation);
+            return;
+        }
+
         // Keep the normal direct resolver for videos and every other platform.
         extractResolvedImages(link, generation);
     }
@@ -360,6 +384,166 @@ public class MainActivity extends Activity {
                 });
             }
         });
+    }
+
+    private boolean isFacebookGroupPostLink(String value) {
+        try {
+            Uri uri = Uri.parse(value);
+            String host = uri.getHost() == null ? "" : uri.getHost().toLowerCase(java.util.Locale.US);
+            String path = uri.getPath() == null ? "" : uri.getPath().toLowerCase(java.util.Locale.US);
+            boolean facebook = host.equals("facebook.com") || host.endsWith(".facebook.com");
+            return facebook && (path.startsWith("/share/p/")
+                || path.matches("/groups/\\\\d+/(?:permalink|posts)/\\\\d+/?"));
+        } catch (Exception ignored) {
+            return false;
+        }
+    }
+
+    // Replays the successful browser experiment using DOM images after Facebook
+    // finishes rendering. The WebView is invisible and has no login/session setup.
+    private void extractFacebookGroupPostHiddenWebView(String link, long generation) {
+        if (!isCurrentSearch(generation)) return;
+        final WebView webView = new WebView(this);
+        activeFacebookWebView = webView;
+        final boolean[] completed = { false };
+        final Handler handler = new Handler(Looper.getMainLooper());
+        activeFacebookHandler = handler;
+        webView.setVisibility(View.INVISIBLE);
+        webView.setAlpha(0f);
+        ViewGroup decor = (ViewGroup) getWindow().getDecorView();
+        decor.addView(webView, new ViewGroup.LayoutParams(1, 1));
+
+        final List<String> collected = new ArrayList<>();
+        final int[] pass = { 0 };
+        final String[] pageTitle = { "" };
+        final String[] finalPageUrl = { link };
+        final Runnable[] collectPass = new Runnable[1];
+
+        Runnable cleanup = () -> {
+            handler.removeCallbacksAndMessages(null);
+            webView.stopLoading();
+            if (webView.getParent() instanceof ViewGroup) {
+                ((ViewGroup) webView.getParent()).removeView(webView);
+            }
+            webView.destroy();
+            if (activeFacebookWebView == webView) activeFacebookWebView = null;
+            if (activeFacebookHandler == handler) activeFacebookHandler = null;
+        };
+
+        String javascript = "(function(){"
+            + "var roots=Array.from(document.querySelectorAll('article,[role=article]'));"
+            + "if(!roots.length)roots=[document.body||document];"
+            + "roots.sort(function(a,b){return b.querySelectorAll('img').length-a.querySelectorAll('img').length;});"
+            + "var root=roots[0],out=[],seen={};"
+            + "function add(u,img){if(!u)return;try{u=new URL(u,location.href).href;"
+            + "var x=new URL(u),h=x.hostname.toLowerCase(),p=x.pathname.toLowerCase();"
+            + "if(!(h.endsWith('fbcdn.net')||h.endsWith('fbsbx.com')))return;"
+            + "if(/(scontent.*\\\\.(?:svg|gif)|rsrc\\\\.php|emoji|safe_image|profile_pic)/i.test(p))return;"
+            + "if(img&&(img.naturalWidth<180||img.naturalHeight<180))return;"
+            + "var key=x.origin+x.pathname;if(!seen[key]){seen[key]=1;out.push(u);}}catch(e){}}"
+            + "root.querySelectorAll('img').forEach(function(i){"
+            + "add(i.currentSrc||i.src,i);"
+            + "var ss=i.getAttribute('srcset')||'';ss.split(',').forEach(function(v){"
+            + "var u=v.trim().split(/\\\\s+/)[0];add(u,null);});"
+            + "});"
+            + "var buttons=Array.from(root.querySelectorAll('button,[role=button]'));"
+            + "var next=buttons.find(function(b){var t=((b.getAttribute('aria-label')||'')+' '+"
+            + "(b.getAttribute('title')||'')+' '+(b.innerText||'')).toLowerCase();"
+            + "return /next|التالي|suivant|siguiente|weiter|次へ/.test(t)&&b.getClientRects().length;});"
+            + "if(next)next.click();"
+            + "return JSON.stringify({urls:out,articleCount:roots.length,clickedNext:!!next,"
+            + "title:document.title,url:location.href});})()";
+
+        collectPass[0] = () -> {
+            if (completed[0] || !isCurrentSearch(generation)) return;
+            webView.evaluateJavascript(javascript, value -> {
+                if (completed[0] || !isCurrentSearch(generation)) return;
+                try {
+                    Object decoded = new org.json.JSONTokener(value).nextValue();
+                    JSONObject result = decoded instanceof String
+                        ? new JSONObject((String) decoded) : (JSONObject) decoded;
+                    JSONArray urls = result.optJSONArray("urls");
+                    if (urls != null) {
+                        for (int i = 0; i < urls.length(); i++) {
+                            String candidate = urls.optString(i, "");
+                            if (!candidate.isEmpty() && !collected.contains(candidate)) {
+                                collected.add(candidate);
+                            }
+                        }
+                    }
+                    pageTitle[0] = result.optString("title", pageTitle[0]);
+                    finalPageUrl[0] = result.optString("url", finalPageUrl[0]);
+                } catch (Exception ignored) {}
+                pass[0]++;
+                if (pass[0] < 14) {
+                    handler.postDelayed(collectPass[0], 850);
+                    return;
+                }
+                completed[0] = true;
+                cleanup.run();
+                if (!isCurrentSearch(generation)) return;
+                progress.setVisibility(View.GONE);
+                JSONObject report = new JSONObject();
+                try {
+                    report.put("input", link);
+                    report.put("strategy", "facebook_hidden_webview_dom");
+                    report.put("login_requested", false);
+                    report.put("webview_visible", false);
+                    report.put("browser_passes", pass[0]);
+                    report.put("browser_image_count", collected.size());
+                    report.put("page_title", pageTitle[0]);
+                    report.put("final_url", finalPageUrl[0]);
+                } catch (Exception ignored) {}
+                lastReport = report.toString(2);
+                copyReportButton.setText("نسخ تقرير التشخيص");
+                copyReportButton.setVisibility(View.VISIBLE);
+                if (!collected.isEmpty()) {
+                    status.setText("تم العثور على " + collected.size()
+                        + " صورة من منشور Facebook. اضغط على الصورة لإرسالها إلى Nezzer.");
+                    showImages(collected);
+                } else {
+                    status.setText("لم تظهر صور المنشور في العرض العام. انسخ تقرير التشخيص.");
+                }
+            });
+        };
+
+        webView.setWebViewClient(new WebViewClient() {
+            @Override public void onPageFinished(WebView view, String loadedUrl) {
+                if (completed[0] || !isCurrentSearch(generation)) return;
+                finalPageUrl[0] = loadedUrl;
+                handler.postDelayed(collectPass[0], 1800);
+            }
+        });
+        WebSettings settings = webView.getSettings();
+        settings.setJavaScriptEnabled(true);
+        settings.setDomStorageEnabled(true);
+        settings.setLoadsImagesAutomatically(true);
+        settings.setJavaScriptCanOpenWindowsAutomatically(true);
+        settings.setUserAgentString("Mozilla/5.0 (Linux; Android 15; SM-G9910) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36");
+        handler.postDelayed(() -> {
+            if (completed[0] || !isCurrentSearch(generation)) return;
+            completed[0] = true;
+            cleanup.run();
+            if (!isCurrentSearch(generation)) return;
+            progress.setVisibility(View.GONE);
+            JSONObject report = new JSONObject();
+            try {
+                report.put("input", link);
+                report.put("strategy", "facebook_hidden_webview_dom");
+                report.put("login_requested", false);
+                report.put("webview_visible", false);
+                report.put("browser_passes", pass[0]);
+                report.put("browser_image_count", collected.size());
+                report.put("page_title", pageTitle[0]);
+                report.put("final_url", finalPageUrl[0]);
+                report.put("timeout", true);
+            } catch (Exception ignored) {}
+            lastReport = report.toString(2);
+            copyReportButton.setText("نسخ تقرير التشخيص");
+            copyReportButton.setVisibility(View.VISIBLE);
+            status.setText("انتهت مهلة تحميل منشور Facebook دون استخراج الصور. انسخ تقرير التشخيص.");
+        }, 26000);
+        webView.loadUrl(link);
     }
 
     private boolean isInstagramPhotoPost(String value) {
