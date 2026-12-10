@@ -1,6 +1,12 @@
 name: Facebook Browser Only
 
 on:
+  push:
+    branches:
+      - research/facebook-group-page-photo-extraction
+    paths:
+      - ".github/workflows/facebook-browser-only.yml"
+      - "probe-request.txt"
   workflow_dispatch:
     inputs:
       url:
@@ -28,9 +34,17 @@ jobs:
           python -m pip install playwright
           python -m playwright install --with-deps chromium
       - name: Open page like a normal visitor
+        shell: bash
         env:
-          FACEBOOK_URL: ${{ inputs.url }}
+          INPUT_URL: ${{ inputs.url }}
+          EVENT_NAME: ${{ github.event_name }}
         run: |
+          if [ "$EVENT_NAME" = "push" ]; then
+            FACEBOOK_URL="$(cat probe-request.txt)"
+          else
+            FACEBOOK_URL="$INPUT_URL"
+          fi
+          test -n "$FACEBOOK_URL"
           python tools/facebook_browser_probe.py "$FACEBOOK_URL" --output browser-check
       - name: Upload browser evidence
         uses: actions/upload-artifact@v4
