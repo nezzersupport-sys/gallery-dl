@@ -1025,18 +1025,39 @@ public class MainActivity extends Activity {
 
     private void showImagePreview(File imageFile) {
         try {
+            // FileProvider is intentionally limited to cache/images/.
+            // Video frames live in cache/search-N/images/, so copy them
+            // into the configured sharing directory before creating a URI.
+            File shareDir = new File(getCacheDir(), "images");
+            if (!shareDir.exists() && !shareDir.mkdirs()) {
+                throw new Exception("تعذر تجهيز مجلد المشاركة.");
+            }
+            if (!imageFile.getCanonicalFile().getParentFile().equals(shareDir.getCanonicalFile())) {
+                String extension = imageFile.getName().toLowerCase(java.util.Locale.ROOT).endsWith(".png")
+                    ? ".png" : ".jpg";
+                File sharedCopy = new File(shareDir,
+                    "shared-" + System.currentTimeMillis() + extension);
+                try (InputStream input = new FileInputStream(imageFile);
+                     FileOutputStream output = new FileOutputStream(sharedCopy)) {
+                    byte[] buffer = new byte[16384];
+                    int count;
+                    while ((count = input.read(buffer)) != -1) output.write(buffer, 0, count);
+                }
+                imageFile = sharedCopy;
+            }
+            final File previewFile = imageFile;
             int maxHeight = (int) (getResources().getDisplayMetrics().heightPixels * 0.68f);
             int maxWidth = getResources().getDisplayMetrics().widthPixels - dp(48);
             BitmapFactory.Options bounds = new BitmapFactory.Options();
             bounds.inJustDecodeBounds = true;
-            BitmapFactory.decodeFile(imageFile.getAbsolutePath(), bounds);
+            BitmapFactory.decodeFile(previewFile.getAbsolutePath(), bounds);
             BitmapFactory.Options decodeOptions = new BitmapFactory.Options();
             decodeOptions.inSampleSize = 1;
             while (bounds.outWidth / decodeOptions.inSampleSize > maxWidth * 2
                     || bounds.outHeight / decodeOptions.inSampleSize > maxHeight * 2) {
                 decodeOptions.inSampleSize *= 2;
             }
-            Bitmap bitmap = BitmapFactory.decodeFile(imageFile.getAbsolutePath(), decodeOptions);
+            Bitmap bitmap = BitmapFactory.decodeFile(previewFile.getAbsolutePath(), decodeOptions);
             if (bitmap == null) throw new Exception("تعذر فتح ملف الصورة.");
             LinearLayout content = new LinearLayout(this);
             content.setOrientation(LinearLayout.VERTICAL);
@@ -1049,7 +1070,7 @@ public class MainActivity extends Activity {
             content.addView(preview, new LinearLayout.LayoutParams(-1, maxHeight));
 
             android.net.Uri uri = FileProvider.getUriForFile(
-                this, getPackageName() + ".provider", imageFile);
+                this, getPackageName() + ".provider", previewFile);
             android.app.AlertDialog dialog = new android.app.AlertDialog.Builder(this)
                 .setTitle("معاينة الصورة")
                 .setView(content)
