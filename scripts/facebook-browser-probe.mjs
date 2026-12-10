@@ -36,14 +36,14 @@ for (const input of urls) {
     if (network.length < 80) network.push(entry);
   });
 
-  const test = { input, network };
+  const test = { input, network, started_at: new Date().toISOString() };
   try {
-    const response = await page.goto(input, { waitUntil: "domcontentloaded", timeout: 60000 });
+    const response = await page.goto(input, { waitUntil: "domcontentloaded", timeout: 25000 });
     test.http_status = response?.status() ?? null;
-    await page.waitForTimeout(18000);
+    await page.waitForTimeout(8000);
     for (let i = 0; i < 3; i++) {
       await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
-      await page.waitForTimeout(1800);
+      await page.waitForTimeout(1000);
     }
     test.final_url = page.url();
     test.title = await page.title();
@@ -74,7 +74,10 @@ for (const input of urls) {
     test.error = String(e);
     try { test.final_url = page.url(); test.title = await page.title(); } catch {}
   }
+  test.finished_at = new Date().toISOString();
   output.tests.push(test);
+  fs.mkdirSync("browser-probe-output", { recursive: true });
+  fs.writeFileSync("browser-probe-output/facebook-browser-probe.partial.json", JSON.stringify(output, null, 2));
   await context.close();
 }
 await browser.close();
