@@ -43,6 +43,8 @@ import java.util.concurrent.ExecutorCompletionService;
 import java.util.concurrent.Future;
 import java.util.Collections;
 import java.util.Comparator;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 
 public class MainActivity extends Activity {
     private volatile ExecutorService executor = Executors.newFixedThreadPool(4);
@@ -50,6 +52,9 @@ public class MainActivity extends Activity {
     private volatile long searchGeneration = 0;
     private WebView activeInstagramWebView;
     private Handler activeInstagramHandler;
+    private final Set<HttpURLConnection> activeConnections =
+        Collections.newSetFromMap(new ConcurrentHashMap<>());
+    private volatile MediaMetadataRetriever activeVideoRetriever;
 
     private synchronized long beginNewSearch() {
         searchGeneration++;
@@ -58,6 +63,17 @@ public class MainActivity extends Activity {
         synchronized (activeTasks) {
             for (Future<?> task : activeTasks) task.cancel(true);
             activeTasks.clear();
+        }
+        // Interrupt blocking network reads immediately; Future.cancel(true) alone
+        // does not reliably unblock HttpURLConnection on Android.
+        for (HttpURLConnection connection : activeConnections) {
+            try { connection.disconnect(); } catch (Exception ignored) {}
+        }
+        activeConnections.clear();
+        MediaMetadataRetriever oldRetriever = activeVideoRetriever;
+        activeVideoRetriever = null;
+        if (oldRetriever != null) {
+            try { oldRetriever.release(); } catch (Exception ignored) {}
         }
         previousExecutor.shutdownNow();
         if (activeInstagramHandler != null) {
@@ -504,6 +520,7 @@ public class MainActivity extends Activity {
         submitSearchTask(generation, () -> {
             File videoFile = null;
             MediaMetadataRetriever retriever = new MediaMetadataRetriever();
+            activeVideoRetriever = retriever;
             List<File> frames = new ArrayList<>();
             JSONObject videoDiagnostics = new JSONObject();
             try {
@@ -537,6 +554,8 @@ public class MainActivity extends Activity {
                     try {
                         URL videoUrl = new URL(address);
                         connection = (HttpURLConnection) videoUrl.openConnection();
+                        activeConnections.add(connection);
+                        requireCurrentSearch(generation);
                         connection.setConnectTimeout(15000);
                         connection.setReadTimeout(30000);
                         connection.setInstanceFollowRedirects(true);
@@ -619,7 +638,10 @@ public class MainActivity extends Activity {
                             ? candidateError.getClass().getSimpleName() : candidateError.getMessage();
                         candidateFile.delete();
                     } finally {
-                        if (connection != null) connection.disconnect();
+                        if (connection != null) {
+                            activeConnections.remove(connection);
+                            connection.disconnect();
+                        }
                     }
                 }
                 if (!validVideoFound) {
@@ -802,6 +824,7 @@ public class MainActivity extends Activity {
                     }
                 });
             } finally {
+                if (activeVideoRetriever == retriever) activeVideoRetriever = null;
                 try { retriever.release(); } catch (Exception ignored) {}
                 if (videoFile != null) {
                     try { videoFile.delete(); } catch (Exception ignored) {}
@@ -1065,6 +1088,7 @@ public class MainActivity extends Activity {
     }
 
     @Override protected void onDestroy() {
+        beginNewSearch();
         executor.shutdownNow();
         super.onDestroy();
     }
