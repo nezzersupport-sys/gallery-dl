@@ -1,6 +1,7 @@
 name: Facebook Browser Probe
 
 on:
+  workflow_dispatch:
   push:
     branches: [facebook-browser-probe]
     paths:
