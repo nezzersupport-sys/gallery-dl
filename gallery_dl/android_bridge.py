@@ -259,7 +259,7 @@ def _facebook_attached_story_image_urls(page):
                     escaped = False
                 elif char == "\\":
                     escaped = True
-                elif char == "\\":
+                elif char == '"':
                     in_string = False
                 continue
             if char == '"':
