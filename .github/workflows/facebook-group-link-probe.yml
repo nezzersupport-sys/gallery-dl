@@ -109,3 +109,5 @@ jobs:
             probe-html/
           if-no-files-found: error
           retention-days: 7
+
+# Probe request is supplied through probe-request.txt on the research branch.
