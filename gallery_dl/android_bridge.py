@@ -231,6 +231,95 @@ def _facebook_page_structure_probe(page):
 
 
 
+def _facebook_attached_story_image_urls(page):
+    """Extract only original photo media rendered by a shared attached_story album."""
+    import json
+    import re
+    from html import unescape
+    from urllib.parse import urlparse
+
+    source = unescape(page or "")
+    source = re.sub(
+        r"\\\\u([0-9a-fA-F]{4})",
+        lambda match: chr(int(match.group(1), 16)),
+        source,
+    )
+    source = source.replace("\\\\/", "/").replace("\\/", "/")
+    marker = re.compile(r'"attached_story"\\s*:\\s*\\{')
+    position = 0
+
+    def object_end(text, start):
+        depth = 0
+        in_string = False
+        escaped = False
+        for index in range(start, len(text)):
+            char = text[index]
+            if in_string:
+                if escaped:
+                    escaped = False
+                elif char == "\\\\":
+                    escaped = True
+                elif char == '"':
+                    in_string = False
+                continue
+            if char == '"':
+                in_string = True
+            elif char == "{":
+                depth += 1
+            elif char == "}":
+                depth -= 1
+                if depth == 0:
+                    return index + 1
+        return -1
+
+    while True:
+        match = marker.search(source, position)
+        if not match:
+            break
+        start = match.end() - 1
+        end = object_end(source, start)
+        position = match.end()
+        if end < 0:
+            continue
+        try:
+            attached = json.loads(source[start:end])
+        except Exception:
+            continue
+
+        images = []
+        def walk(value):
+            if isinstance(value, dict):
+                if value.get("__isMedia") == "Photo":
+                    viewer = value.get("viewer_image") or {}
+                    image = value.get("image") or {}
+                    uri = viewer.get("uri") or image.get("uri")
+                    parsed = urlparse(uri or "")
+                    host = (parsed.hostname or "").lower()
+                    if (parsed.scheme in ("http", "https")
+                            and (host.endswith("fbcdn.net") or host.endswith("fbsbx.com"))
+                            and uri not in images):
+                        images.append(uri)
+                for child in value.values():
+                    walk(child)
+            elif isinstance(value, list):
+                for child in value:
+                    walk(child)
+
+        walk(attached)
+        if images:
+            return images, {
+                "facebook_attached_story_found": True,
+                "facebook_attached_story_photo_count": len(images),
+                "facebook_attached_story_image_source": "viewer_image.uri",
+            }
+
+    return [], {
+        "facebook_attached_story_found": False,
+        "facebook_attached_story_photo_count": 0,
+        "facebook_attached_story_image_source": "",
+    }
+
+
 def _facebook_embedded_post_image_urls(page):
     """Extract CDN photos scoped to nested Facebook article cards."""
     import re
@@ -1594,19 +1683,38 @@ def extract(url, download_dir=None):
                     )
                     diagnostics.update(_facebook_page_structure_probe(facebook_page_html))
                 else:
-                    # Shared group posts wrap the original public post in a nested
-                    # article card. Prefer its images over group header/preview assets.
-                    embedded_images, article_stats = _facebook_embedded_post_image_urls(
+                    # A shared group post can embed the original public post as
+                    # Relay JSON under attached_story. Extract only its Photo nodes,
+                    # preferring viewer_image.uri; do not apply dimension thresholds.
+                    attached_images, attached_stats = _facebook_attached_story_image_urls(
                         facebook_page_html
                     )
-                    diagnostics.update(article_stats)
-                    fallback_images = embedded_images or _facebook_page_image_urls(
-                        facebook_page_html
-                    )
-                    diagnostics["facebook_fallback_image_scope"] = (
-                        "nested_embedded_post_article" if embedded_images
-                        else "whole_public_post_html"
-                    )
+                    diagnostics.update(attached_stats)
+                    if attached_images:
+                        fallback_images = attached_images
+                        filter_stats = {
+                            "method": "attached_story_viewer_image_uri",
+                            "matched": len(fallback_images),
+                            "dimension_filter": False,
+                            "scope": "attached_story_photo_nodes_only",
+                        }
+                        diagnostics["facebook_fallback_image_scope"] = "attached_story_photo_nodes"
+                        diagnostics["facebook_image_filter"] = "none_attached_story_only"
+                    else:
+                        # Retain the existing fallback for other public Facebook layouts.
+                        embedded_images, article_stats = _facebook_embedded_post_image_urls(
+                            facebook_page_html
+                        )
+                        diagnostics.update(article_stats)
+                        fallback_images = embedded_images or _facebook_page_image_urls(
+                            facebook_page_html
+                        )
+                        diagnostics["facebook_fallback_image_scope"] = (
+                            "nested_embedded_post_article" if embedded_images
+                            else "whole_public_post_html"
+                        )
+                        fallback_images, filter_stats = _facebook_large_image_urls(fallback_images)
+                        diagnostics["facebook_image_filter"] = "facebook_content_image_rendition"
                     diagnostics["facebook_fallback_reason"] = (
                         "group_permalink_photo_fbid_missing_404"
                         if _is_group_permalink and "404" in message
@@ -1614,9 +1722,7 @@ def extract(url, download_dir=None):
                     )
                     diagnostics["facebook_images_before_filter"] = len(fallback_images)
                     diagnostics["facebook_image_candidate_samples"] = fallback_images[:5]
-                    fallback_images, filter_stats = _facebook_large_image_urls(fallback_images)
                     diagnostics["facebook_images_after_filter"] = len(fallback_images)
-                    diagnostics["facebook_image_filter"] = "facebook_content_image_rendition"
                     diagnostics["facebook_image_dimension_filter"] = filter_stats
                     # Capture bounded page structure even when the preview is found:
                     # group-share albums may keep additional photos in Relay payloads.
