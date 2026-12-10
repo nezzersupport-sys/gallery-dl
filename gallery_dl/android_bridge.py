@@ -303,52 +303,87 @@ def _facebook_og_image_urls(page):
 
 
 def _instagram_post_image_urls(page):
-    """Extract public image media from Instagram post HTML, including carousels.
-
-    Only media fields are considered; generic page images and profile avatars
-    are deliberately excluded. This is a public-page fallback, not an API bypass.
-    """
+    """Extract Instagram post photos from public HTML metadata and embedded media JSON."""
     import re
     from html import unescape
+    from html.parser import HTMLParser
     from urllib.parse import urlparse
 
-    raw = unescape(page or "")
+    source = page or ""
+    raw = unescape(source)
     raw = (raw.replace("\\\\/", "/").replace("\\/", "/")
                .replace("\\u0026", "&").replace("\\\\u0026", "&")
+               .replace("\\u003d", "=").replace("\\\\u003d", "=")
                .replace("&amp;", "&"))
     candidates = []
+    stats = {
+        "instagram_html_has_login": ("login" in raw.lower() and "password" in raw.lower()),
+        "instagram_html_has_shared_data": ("__shared_data__" in raw),
+        "instagram_html_has_initial_data": ("__initialdata__" in raw.lower()),
+        "instagram_html_display_url_keys": len(re.findall(r"display_url", raw, re.I)),
+        "instagram_html_image_versions_keys": len(re.findall(r"image_versions2", raw, re.I)),
+        "instagram_html_carousel_keys": len(re.findall(r"carousel_media", raw, re.I)),
+        "instagram_html_cdn_url_count": len(re.findall(r"https?[^\"' ]{0,500}(?:cdninstagram\\.com|fbcdn\\.net)", raw, re.I)),
+    }
 
     def add(value):
         value = unescape((value or "").strip()).replace("\\\\/", "/").replace("\\/", "/")
+        value = value.rstrip("\\\\")
         if value.startswith("//"):
             value = "https:" + value
         parsed = urlparse(value)
         host = (parsed.hostname or "").lower()
         if (parsed.scheme in ("http", "https")
-                and (host.endswith("cdninstagram.com")
-                     or host.endswith("fbcdn.net"))
+                and (host.endswith("cdninstagram.com") or host.endswith("fbcdn.net"))
                 and value not in candidates):
             candidates.append(value)
 
-    # Instagram's web payload exposes these fields for the post's actual media.
+    class _MetaParser(HTMLParser):
+        def handle_starttag(self, tag, attrs):
+            values = {key.lower(): value for key, value in attrs if key}
+            if tag.lower() == "meta":
+                key = (values.get("property") or values.get("name") or "").lower()
+                if key in ("og:image", "og:image:url", "twitter:image"):
+                    add(values.get("content"))
+            elif tag.lower() == "img":
+                for key in ("src", "data-src", "data-original"):
+                    add(values.get(key))
+                for item in (values.get("srcset") or "").split(","):
+                    add(item.strip().split(" ")[0])
+
+    try:
+        _MetaParser().feed(source)
+    except Exception:
+        pass
+
+    # First use explicit post-media keys; this is the safest way to avoid avatars.
     for pattern in (
-        r'"(?:display_url|image_url)"\s*:\s*"([^"]+)"',
-        r'"(?:og:image|og:image:url|twitter:image)"\s*:\s*"([^"]+)"',
+        r'"(?:display_url|image_url|thumbnail_src)"\s*:\s*"([^"]+)"',
+        r'"(?:url|src)"\s*:\s*"(https?[^"]*(?:cdninstagram\.com|fbcdn\.net)[^"]*)"',
     ):
         for match in re.finditer(pattern, raw, re.I):
             add(match.group(1))
 
-    # Include all rendition candidates for each carousel item, not just its cover.
-    for container_key in ("image_versions2", "display_resources", "carousel_media"):
-        for match in re.finditer(
-                r'"' + container_key + r'"\s*:\s*(\{.{0,12000}?\}|\[.{0,50000}?\])',
-                raw, re.I | re.S):
-            block = match.group(1)
-            for url_match in re.finditer(
-                    r'"(?:url|src)"\s*:\s*"([^"]+)"', block, re.I):
-                add(url_match.group(1))
+    # Some Instagram responses put all carousel renditions in nested arrays whose
+    # braces defeat a shallow JSON regex; collect the CDN URLs directly as fallback.
+    for match in re.finditer(
+            r'"((?:https?:)?\\?/\\?/[^" ]*(?:cdninstagram\.com|fbcdn\.net)[^" ]*)"',
+            raw, re.I):
+        add(match.group(1))
 
-    return candidates[:30]
+    # Keep likely image resources, not profile pictures or interface assets.
+    filtered = []
+    for value in candidates:
+        parsed = urlparse(value)
+        path = parsed.path.lower()
+        if (re.search(r"\.(?:jpe?g|png|webp|avif)(?:$|/)", path)
+                or "/t51." in path or "/t39." in path):
+            if value not in filtered:
+                filtered.append(value)
+    stats["instagram_html_candidate_count"] = len(candidates)
+    stats["instagram_html_photo_count"] = len(filtered)
+    stats["instagram_html_candidate_samples"] = filtered[:3]
+    return filtered[:30], stats
 
 
 def _clean_input_url(value):
@@ -896,7 +931,8 @@ def extract(url, download_dir=None):
                 instagram_html = instagram_response.text[:1800000]
                 diagnostics["instagram_page_html_length"] = len(instagram_html)
                 diagnostics["instagram_page_title"] = _facebook_page_title(instagram_html)[:180]
-                instagram_images = _instagram_post_image_urls(instagram_html)
+                instagram_images, instagram_page_stats = _instagram_post_image_urls(instagram_html)
+                diagnostics.update(instagram_page_stats)
                 diagnostics["instagram_page_image_count"] = len(instagram_images)
                 if instagram_images:
                     diagnostics["extraction_method"] = "instagram_public_post_html_images"
