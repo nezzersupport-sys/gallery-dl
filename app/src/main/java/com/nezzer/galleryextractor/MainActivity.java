@@ -417,6 +417,7 @@ public class MainActivity extends Activity {
         final int[] pass = { 0 };
         final String[] pageTitle = { "" };
         final String[] finalPageUrl = { link };
+        final int[] sourceLength = { 0 };
         final Runnable[] collectPass = new Runnable[1];
 
         Runnable cleanup = () -> {
@@ -432,23 +433,25 @@ public class MainActivity extends Activity {
 
         // Analyze the loaded page source only. The WebView remains invisible and is
         // used as a browser engine; no rendered-page DOM images are collected or clicked.
+        // Analyze the loaded page source only. The WebView remains invisible and is
+        // used as a browser engine; no rendered-page DOM images are collected or clicked.
         String javascript = "(function(){"
             + "var html=document.documentElement?document.documentElement.outerHTML:'';"
-            + "var normalized=html.replace(/&amp;/g,'&').replace(/&#38;/g,'&').replace(/\\\\\\//g,'/');"
+            + "var normalized=html.replace(/&amp;/g,'&').replace(/&#38;/g,'&');"
             + "var photoSet=/PhotoSetAttachment/.test(normalized)&&/original_content_id/.test(normalized);"
-            + "var originalId=(normalized.match(/original_content_id.{0,40}?(\\\\d{8,})/)||[])[1]||'';"
+            + "var originalId=(normalized.match(/original_content_id.{0,40}?(\\d{8,})/)||[])[1]||'';"
             + "var prefix=originalId.length>=7?originalId.substring(0,7):'';"
-            + "var tags=html.match(/<link\\\\b[^>]*>/gi)||[],best={},count=0;"
-            + "function add(raw){try{var u=raw.replace(/&amp;/g,'&').replace(/&#38;/g,'&').replace(/\\\\\\\\\\\\//g,'/');"
+            + "var tags=html.match(/<link\\b[^>]*>/gi)||[],best={};"
+            + "function add(raw){try{var u=raw.replace(/&amp;/g,'&').replace(/&#38;/g,'&');"
             + "var x=new URL(u,location.href),h=x.hostname.toLowerCase(),p=x.pathname;"
-            + "if(!h.endsWith('fbcdn.net')||!/\\\\/v\\\\/t39\\\\.30808-6\\\\//.test(p))return;"
-            + "var m=p.match(/_(\\\\d{13,})_n\\\\./);if(!m||!prefix||!m[1].startsWith(prefix))return;"
-            + "var id=m[1],dim=(x.search.match(/[?&]cstp=mx(\\\\d+)x(\\\\d+)/)||[]),score=dim.length?Number(dim[1])*Number(dim[2]):0;"
+            + "if(!h.endsWith('fbcdn.net')||!/\\/v\\/t39\\.30808-6\\//.test(p))return;"
+            + "var m=p.match(/_(\\d{13,})_n\\./);if(!m||!prefix||!m[1].startsWith(prefix))return;"
+            + "var id=m[1],dim=(x.search.match(/[?&]cstp=mx(\\d+)x(\\d+)/)||[]),score=dim.length?Number(dim[1])*Number(dim[2]):0;"
             + "if(!best[id]||score>best[id].score)best[id]={url:x.href,score:score};"
             + "}catch(e){}}"
             + "if(photoSet){tags.forEach(function(tag){"
             + "if(!/data-preloader=[\\\"'][^\\\"']*GroupsCometLoggedOutPermalinkQueryRelayPreloader/i.test(tag))return;"
-            + "var m=tag.match(/\\\\bhref=[\\\"']([^\\\"']+)[\\\"']/i);if(m)add(m[1]);"
+            + "var m=tag.match(/\\bhref=[\\\"']([^\\\"']+)[\\\"']/i);if(m)add(m[1]);"
             + "});}"
             + "var out=Object.keys(best).map(function(k){return best[k].url;});"
             + "return JSON.stringify({sourcePhotoUrls:out,photoSet:photoSet,originalContentId:originalId,"
@@ -471,6 +474,7 @@ public class MainActivity extends Activity {
                         }
                         pass[0] = 13;
                     }
+                    sourceLength[0] = result.optInt("sourceLength", sourceLength[0]);
                     pageTitle[0] = result.optString("title", pageTitle[0]);
                     finalPageUrl[0] = result.optString("url", finalPageUrl[0]);
                 } catch (Exception ignored) {}
@@ -494,7 +498,7 @@ public class MainActivity extends Activity {
                     report.put("source_photo_count", collected.size());
                     report.put("source_attachment_type", "PhotoSetAttachment");
                     report.put("source_analysis_only", true);
-                    report.put("source_code_length", 0);
+                    report.put("source_code_length", sourceLength[0]);
                     report.put("page_title", pageTitle[0]);
                     report.put("final_url", finalPageUrl[0]);
                 } catch (Exception ignored) {}
@@ -533,13 +537,15 @@ public class MainActivity extends Activity {
             JSONObject report = new JSONObject();
             try {
                 report.put("input", link);
-                report.put("strategy", "facebook_hidden_webview_dom");
+                report.put("strategy", "facebook_source_code_only_attached_story_photos");
                 report.put("login_requested", false);
                 report.put("webview_visible", false);
                 report.put("browser_passes", pass[0]);
                 report.put("browser_image_count", collected.size());
                 report.put("page_title", pageTitle[0]);
                 report.put("final_url", finalPageUrl[0]);
+                report.put("source_analysis_only", true);
+                report.put("source_code_length", sourceLength[0]);
                 report.put("timeout", true);
             } catch (Exception ignored) {}
             lastReport = report.toString();
