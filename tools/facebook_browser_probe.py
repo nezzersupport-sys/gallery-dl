@@ -1,36 +1,39 @@
 #!/usr/bin/env python3
-"""Inspect a public Facebook post in a clean anonymous Chromium session.
+"""Extract publicly rendered Facebook post photos with anonymous Chromium.
 
-No login, cookies, persistent profile, or access-control bypass is used.
+This is an experimental fallback/probe only. It uses no login, cookies,
+persistent profile, private API, or access-control bypass.
 """
 from __future__ import annotations
 
 import argparse
 import json
 from pathlib import Path
+from urllib.parse import urlparse
+
 from playwright.sync_api import sync_playwright
 
 
 def inspect_page(page, label: str, output: Path) -> dict:
     data = page.evaluate("""() => {
-      const images = Array.from(document.images).map(img => ({
-        src: img.currentSrc || img.src || "",
-        alt: img.alt || "",
-        width: img.naturalWidth || img.width || 0,
-        height: img.naturalHeight || img.height || 0,
-        visible: !!(img.getClientRects().length && getComputedStyle(img).visibility !== "hidden")
-      })).filter(x => x.src);
-      const backgrounds = Array.from(document.querySelectorAll('[style*="background-image"]'))
-        .map(el => ({style: el.getAttribute('style') || '', text: (el.innerText || '').slice(0,160)}))
-        .filter(x => x.style.includes('url(')).slice(0, 40);
+      const images = Array.from(document.images).map(img => {
+        const src = img.currentSrc || img.src || "";
+        const visible = !!(img.getClientRects().length &&
+          getComputedStyle(img).visibility !== "hidden" &&
+          getComputedStyle(img).display !== "none");
+        const width = img.naturalWidth || img.width || 0;
+        const height = img.naturalHeight || img.height || 0;
+        let host = "";
+        try { host = new URL(src).hostname; } catch (_) {}
+        return {src, alt: img.alt || "", width, height, visible, host};
+      }).filter(x => x.src);
       return {
         title: document.title,
         url: location.href,
         text: document.body ? (document.body.innerText || "").slice(0, 30000) : "",
         image_count: images.length,
         visible_image_count: images.filter(x => x.visible).length,
-        images: images.slice(0, 150),
-        backgrounds
+        images: images.slice(0, 200)
       };
     }""")
     screenshot = output / f"facebook-{label}.png"
@@ -40,6 +43,28 @@ def inspect_page(page, label: str, output: Path) -> dict:
     except Exception as exc:
         data["screenshot_error"] = f"{type(exc).__name__}: {exc}"
     return data
+
+
+def photo_candidates(view: dict) -> list[dict]:
+    """Keep visible, sufficiently large Facebook CDN images; deduplicate URLs."""
+    found = []
+    seen = set()
+    for image in view.get("images", []):
+        src = image.get("src", "")
+        host = urlparse(src).hostname or ""
+        if (not image.get("visible") or image.get("width", 0) < 180
+                or image.get("height", 0) < 120
+                or not (host.endswith("fbcdn.net") or host.endswith("fbsbx.com"))
+                or src in seen):
+            continue
+        seen.add(src)
+        found.append({
+            "url": src,
+            "width": image["width"],
+            "height": image["height"],
+            "alt": image.get("alt", ""),
+        })
+    return found
 
 
 def main() -> int:
@@ -57,6 +82,7 @@ def main() -> int:
         "cookies_or_login_used": False,
         "views": [],
         "interactions": [],
+        "extracted_images": [],
         "error": None,
     }
 
@@ -80,69 +106,71 @@ def main() -> int:
             except Exception:
                 pass
             page.wait_for_timeout(3500)
-            report["views"].append(inspect_page(page, "before-dismiss", output))
+            view = inspect_page(page, "initial", output)
+            report["views"].append(view)
+            report["extracted_images"].extend(photo_candidates(view))
 
-            # Dismiss Facebook's public login prompt if it is a normal dismissible dialog.
+            # Dismiss only a normal, visible public dialog; never touch login fields.
             try:
                 page.keyboard.press("Escape")
-                page.wait_for_timeout(1200)
-                report["interactions"].append({"action": "press_escape", "result": "attempted"})
+                page.wait_for_timeout(900)
+                report["interactions"].append({"action": "press_escape"})
             except Exception as exc:
                 report["interactions"].append({"action": "press_escape", "error": str(exc)})
 
-            # Try visible close controls only; never interact with login fields.
-            for selector in [
+            for selector in (
                 'div[role="dialog"] [aria-label="Close"]',
                 '[aria-label="Close"]',
-                'div[role="dialog"] [data-testid="close"]'
-            ]:
+                'div[role="dialog"] [data-testid="close"]',
+            ):
                 try:
                     locator = page.locator(selector).first
-                    if awaitable_count(locator):
+                    if locator.count() and locator.is_visible():
                         locator.click(timeout=1200)
-                        page.wait_for_timeout(800)
-                        report["interactions"].append({"action": "dismiss_close_control", "selector": selector})
+                        page.wait_for_timeout(700)
+                        report["interactions"].append({
+                            "action": "dismiss_visible_dialog", "selector": selector
+                        })
                         break
                 except Exception:
-                    pass
+                    continue
 
-            report["views"].append(inspect_page(page, "after-dismiss", output))
+            view = inspect_page(page, "after-dismiss", output)
+            report["views"].append(view)
+            report["extracted_images"].extend(photo_candidates(view))
 
-            # Open the largest visible post image to test whether Facebook exposes a multi-photo viewer.
+            # Open the largest visible photo to reveal any public multi-photo viewer.
             try:
-                target = page.locator("img").evaluate_all("""els => {
-                  const visible = els.filter(e => e.getClientRects().length &&
-                    getComputedStyle(e).visibility !== 'hidden' &&
-                    e.naturalWidth > 180 && e.naturalHeight > 120);
-                  visible.sort((a,b) => (b.naturalWidth*b.naturalHeight)-(a.naturalWidth*a.naturalHeight));
-                  return visible.length ? visible[0] : null;
+                index = page.locator("img").evaluate_all("""els => {
+                  const eligible = els.map((e, i) => ({e, i})).filter(({e}) =>
+                    e.getClientRects().length &&
+                    getComputedStyle(e).visibility !== "hidden" &&
+                    e.naturalWidth >= 180 && e.naturalHeight >= 120 &&
+                    /fbcdn\\.net|fbsbx\\.com/.test(e.currentSrc || e.src));
+                  eligible.sort((a, b) =>
+                    (b.e.naturalWidth*b.e.naturalHeight) -
+                    (a.e.naturalWidth*a.e.naturalHeight));
+                  return eligible.length ? eligible[0].i : -1;
                 }""")
-                if target:
-                    # Re-find by source to avoid clicking a detached node.
-                    src = target.get_attribute("src") if hasattr(target, "get_attribute") else None
-                    candidate = page.locator("img").filter(has=page.locator("body")).first
-                    if src:
-                        candidate = page.locator("img").evaluate_all("""els => {
-                          const e = els.find(x => x.getAttribute('src') === %s);
-                          return e ? true : false;
-                        }""" % json.dumps(src))
-                    # Click the largest visible image by its current bounding box.
-                    await page.locator("img").evaluate("""els => {
-                      const visible = els.filter(e => e.getClientRects().length &&
-                        getComputedStyle(e).visibility !== 'hidden' &&
-                        e.naturalWidth > 180 && e.naturalHeight > 120);
-                      visible.sort((a,b) => (b.naturalWidth*b.naturalHeight)-(a.naturalWidth*a.naturalHeight));
-                      if (visible.length) visible[0].click();
-                    }""")
-                    page.wait_for_timeout(1800)
-                    report["interactions"].append({"action": "click_largest_visible_image", "result": "attempted"})
-                    report["views"].append(inspect_page(page, "after-image-click", output))
+                if index >= 0:
+                    page.locator("img").nth(index).click(timeout=2500)
+                    page.wait_for_timeout(1600)
+                    report["interactions"].append({"action": "open_largest_visible_photo"})
+                    view = inspect_page(page, "photo-viewer", output)
+                    report["views"].append(view)
+                    report["extracted_images"].extend(photo_candidates(view))
             except Exception as exc:
-                report["interactions"].append({"action": "click_largest_visible_image", "error": f"{type(exc).__name__}: {exc}"})
+                report["interactions"].append({
+                    "action": "open_largest_visible_photo",
+                    "error": f"{type(exc).__name__}: {exc}",
+                })
 
             page.set_viewport_size({"width": 390, "height": 844})
-            page.wait_for_timeout(1000)
-            report["views"].append(inspect_page(page, "mobile", output))
+            page.wait_for_timeout(900)
+            view = inspect_page(page, "mobile", output)
+            report["views"].append(view)
+            report["extracted_images"].extend(photo_candidates(view))
+
         except Exception as exc:
             report["error"] = f"{type(exc).__name__}: {exc}"
             try:
@@ -153,14 +181,17 @@ def main() -> int:
             context.close()
             browser.close()
 
+    # Preserve first-seen order while removing duplicates across page states.
+    unique = {}
+    for item in report["extracted_images"]:
+        unique.setdefault(item["url"], item)
+    report["extracted_images"] = list(unique.values())
+    report["extracted_image_count"] = len(unique)
+
     path = output / "browser-report.json"
     path.write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
     print(json.dumps(report, ensure_ascii=False, indent=2))
     return 0
-
-
-def awaitable_count(locator) -> bool:
-    return locator.count() > 0
 
 
 if __name__ == "__main__":
