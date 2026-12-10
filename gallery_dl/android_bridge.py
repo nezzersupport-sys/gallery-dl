@@ -232,7 +232,7 @@ def _facebook_page_structure_probe(page):
 
 
 def _facebook_embedded_post_image_urls(page):
-    """Extract CDN photos scoped to nested Facebook article cards, avoiding group chrome."""
+    """Extract CDN photos scoped to nested Facebook article cards."""
     import re
     from html import unescape
     from html.parser import HTMLParser
@@ -242,14 +242,15 @@ def _facebook_embedded_post_image_urls(page):
         def __init__(self):
             super().__init__()
             self.articles = []
-            self.stack = []
+            self.active = []
+            self.tag_stack = []
 
         def handle_starttag(self, tag, attrs):
             values = {key.lower(): value for key, value in attrs if key}
             if values.get("role", "").lower() == "article":
-                item = {"depth": len(self.stack), "text": [], "images": []}
+                item = {"depth": len(self.tag_stack), "text": [], "images": []}
                 self.articles.append(item)
-                self.stack.append(item)
+                self.active.append((len(self.tag_stack), item))
             if tag.lower() in ("img", "source"):
                 for key in ("src", "data-src", "data-original"):
                     value = values.get(key, "")
@@ -262,20 +263,25 @@ def _facebook_embedded_post_image_urls(page):
                     host = (parsed.hostname or "").lower()
                     if (parsed.scheme in ("http", "https")
                             and (host.endswith("fbcdn.net") or host.endswith("fbsbx.com"))):
-                        for article in self.stack:
+                        for _, article in self.active:
                             if value not in article["images"]:
                                 article["images"].append(value)
-            if tag.lower() in ("img", "source"):
-                return
+            if tag.lower() not in ("img", "source", "br", "hr", "meta", "link", "input"):
+                self.tag_stack.append(tag.lower())
 
         def handle_endtag(self, tag):
-            if tag.lower() == "div" and self.stack:
-                # Facebook article containers are divs in its public mobile markup.
-                self.stack.pop()
+            tag = tag.lower()
+            for index in range(len(self.tag_stack) - 1, -1, -1):
+                if self.tag_stack[index] == tag:
+                    del self.tag_stack[index:]
+                    break
+            depth = len(self.tag_stack)
+            self.active = [(start_depth, item) for start_depth, item in self.active
+                           if start_depth < depth]
 
         def handle_data(self, data):
-            if self.stack:
-                self.stack[-1]["text"].append(data)
+            for _, article in self.active:
+                article["text"].append(data)
 
     parser = _ArticleParser()
     try:
@@ -283,20 +289,21 @@ def _facebook_embedded_post_image_urls(page):
     except Exception:
         return [], {"facebook_article_blocks": 0, "facebook_article_image_candidates": 0}
 
-    # Prefer deepest article blocks: a shared post is nested inside the group post.
-    candidates = []
-    for item in parser.articles:
-        if item["images"]:
-            candidates.append((item["depth"], item["images"], " ".join(item["text"])[:180]))
+    candidates = [
+        (item["depth"], item["images"], " ".join(item["text"])[:180])
+        for item in parser.articles if item["images"]
+    ]
     if not candidates:
         return [], {
             "facebook_article_blocks": len(parser.articles),
             "facebook_article_image_candidates": 0,
             "facebook_article_samples": [],
         }
-    deepest = max(item[0] for item in candidates)
+
+    # Select the deepest article containing product media; retain all its images.
+    deepest = max(depth for depth, _, _ in candidates)
     selected = []
-    for depth, images, text in candidates:
+    for depth, images, _ in candidates:
         if depth == deepest:
             for image_url in images:
                 if image_url not in selected:
@@ -306,9 +313,10 @@ def _facebook_embedded_post_image_urls(page):
         "facebook_article_image_candidates": len(selected),
         "facebook_article_samples": [
             {"depth": depth, "image_count": len(images), "text": text}
-            for depth, images, text in candidates[:5]
+            for depth, images, text in candidates[:8]
         ],
     }
+
 
 def _facebook_page_title(page):
     """Read the document title without treating page metadata as media."""
