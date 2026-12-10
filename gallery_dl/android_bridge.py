@@ -1155,6 +1155,121 @@ def extract(url, download_dir=None):
                                         ] = str(_story_error)[:160]
                             diagnostics.setdefault("facebook_story_php_selected", False)
 
+                            # Try the native author's public post permalink as a
+                            # separate route. Facebook sometimes serves a group
+                            # wrapper for story.php while the author's /posts/
+                            # route exposes the original post payload.
+                            diagnostics["facebook_native_author_post_attempt_count"] = 0
+                            diagnostics["facebook_native_author_post_selected"] = False
+                            if _story_owner_id:
+                                _native_post_urls = (
+                                    "https://www.facebook.com/{}/posts/{}/".format(
+                                        _story_owner_id, _story_post_id
+                                    ),
+                                    "https://m.facebook.com/{}/posts/{}/".format(
+                                        _story_owner_id, _story_post_id
+                                    ),
+                                    "https://www.facebook.com/permalink.php?story_fbid={}&id={}".format(
+                                        _story_post_id, _story_owner_id
+                                    ),
+                                )
+                                for _native_index, _native_post_url in enumerate(
+                                    _native_post_urls, 1
+                                ):
+                                    diagnostics["facebook_native_author_post_attempt_count"] += 1
+                                    try:
+                                        _native_response = requests.get(
+                                            _native_post_url, allow_redirects=True,
+                                            timeout=18, headers=browser_headers,
+                                        )
+                                        _native_status = _native_response.status_code
+                                        _native_html = (
+                                            _native_response.text[:1500000]
+                                            if _native_status < 400 and "html" in
+                                            _native_response.headers.get("Content-Type", "").lower()
+                                            else ""
+                                        )
+                                        _native_title = _facebook_page_title(_native_html).lower()
+                                        diagnostics[
+                                            "facebook_native_author_post_{}_status".format(_native_index)
+                                        ] = _native_status
+                                        diagnostics[
+                                            "facebook_native_author_post_{}_title".format(_native_index)
+                                        ] = _native_title[:100]
+                                        diagnostics[
+                                            "facebook_native_author_post_{}_url".format(_native_index)
+                                        ] = _native_response.url[:500]
+
+                                        _native_login_wall = (
+                                            "log in or sign up" in _native_title
+                                            or "login" in _native_title
+                                            or "/login" in (_native_response.url or "").lower()
+                                        )
+                                        _native_owner_present = _story_owner_id in _native_html
+                                        _native_story_present = _story_post_id in _native_html
+                                        _native_photo_markers = len(
+                                            _photo_marker_pattern.findall(_native_html)
+                                        ) if _native_html else 0
+                                        diagnostics[
+                                            "facebook_native_author_post_{}_photo_markers".format(_native_index)
+                                        ] = _native_photo_markers
+                                        diagnostics[
+                                            "facebook_native_author_post_{}_owner_match".format(_native_index)
+                                        ] = _native_owner_present
+                                        diagnostics[
+                                            "facebook_native_author_post_{}_story_match".format(_native_index)
+                                        ] = _native_story_present
+
+                                        if (_native_html and not _native_login_wall
+                                                and _native_owner_present
+                                                and _native_story_present):
+                                            _native_attached, _native_attached_stats = (
+                                                _facebook_attached_story_image_urls(_native_html)
+                                            )
+                                            if _native_attached:
+                                                facebook_page_html = _native_html
+                                                diagnostics.update(_native_attached_stats)
+                                                diagnostics["facebook_native_author_post_selected"] = True
+                                                diagnostics["facebook_native_author_post_image_scope"] = (
+                                                    "attached_story_photo_nodes_only"
+                                                )
+                                                _native_response.close()
+                                                post_response.close()
+                                                return _result(
+                                                    urls=_native_attached,
+                                                    diagnostics=diagnostics,
+                                                )
+
+                                            _native_album, _native_album_stats = (
+                                                _facebook_album_photo_node_image_urls(_native_html)
+                                            )
+                                            diagnostics[
+                                                "facebook_native_author_post_{}_album_owner".format(_native_index)
+                                            ] = _native_album_stats.get(
+                                                "facebook_album_photo_node_owner_id", ""
+                                            )
+                                            if (_native_album and
+                                                    _native_album_stats.get(
+                                                        "facebook_album_photo_node_owner_id"
+                                                    ) == _story_owner_id):
+                                                facebook_page_html = _native_html
+                                                diagnostics.update(_native_album_stats)
+                                                diagnostics["facebook_native_author_post_selected"] = True
+                                                diagnostics["facebook_native_author_post_image_scope"] = (
+                                                    "native_author_relay_photo_nodes_only"
+                                                )
+                                                _native_response.close()
+                                                post_response.close()
+                                                return _result(
+                                                    urls=_native_album,
+                                                    diagnostics=diagnostics,
+                                                )
+                                        _native_response.close()
+                                    except Exception as _native_post_error:
+                                        diagnostics[
+                                            "facebook_native_author_post_{}_error".format(_native_index)
+                                        ] = str(_native_post_error)[:160]
+
                         video_path = _urlparse(url).path.lower()
                         video_html_lower = facebook_page_html.lower()
                         video_markers = (
