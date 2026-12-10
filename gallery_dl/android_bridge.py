@@ -416,15 +416,14 @@ def _facebook_album_photo_node_image_urls(page):
     source = unescape(page or "")
     source = source.replace("\\\\/", "/").replace("\\/", "/")
     photo_positions = [m.start() for m in re.finditer(
-        r'"__isMedia"\\s*:\\s*"Photo"', source
+        r'"__isMedia"\s*:\s*"Photo"', source
     )]
     if not photo_positions:
         return [], {"facebook_album_photo_node_count": 0,
                     "facebook_album_photo_node_image_count": 0}
 
     url_pattern = re.compile(
-        r'https?://scontent-[^"\\'\\s<>]+?\\.(?:jpg|jpeg|png|webp)'
-        r'(?:\\?[^"\\'\\s<>]*)?',
+        r"""https?://scontent-[^"'\s<>]+?\.(?:jpg|jpeg|png|webp)(?:\?[^"'\s<>]*)?""",
         re.I,
     )
     albums = {}
@@ -434,7 +433,6 @@ def _facebook_album_photo_node_image_urls(page):
         if not (parsed.hostname or "").lower().endswith("fbcdn.net"):
             continue
 
-        # A Photo node and its owner are serialized close to the CDN URI.
         nearby_start = max(0, match.start() - 1800)
         nearby_end = min(len(source), match.end() + 1800)
         nearby = source[nearby_start:nearby_end]
@@ -442,16 +440,13 @@ def _facebook_album_photo_node_image_urls(page):
         if nearest_distance > 1800:
             continue
         owner_match = re.search(
-            r'"owner"\\s*:\\s*\\{[^}]{0,300}?"id"\\s*:\\s*"([0-9]{8,20})"',
+            r'"owner"\s*:\s*\{[^}]{0,300}?"id"\s*:\s*"([0-9]{8,20})"',
             nearby,
         )
         if not owner_match:
             continue
         owner_id = owner_match.group(1)
 
-        # Use the CDN asset filename as the deduplication key. Keep the
-        # highest-resolution rendition when Facebook serializes thumbnails
-        # and full-size renditions for the same photo.
         filename = parsed.path.rsplit("/", 1)[-1]
         dimensions = re.search(r"(?:mx|s)([0-9]{2,4})x([0-9]{2,4})", uri)
         area = (int(dimensions.group(1)) * int(dimensions.group(2))
