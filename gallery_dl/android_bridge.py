@@ -996,6 +996,74 @@ def extract(url, download_dir=None):
                             and "html" in post_response.headers.get("Content-Type", "").lower()):
                         facebook_page_html = post_response.text[:1500000]
                         diagnostics["facebook_post_html_length"] = len(facebook_page_html)
+
+                        # Group permalink URLs can return a lightweight preview document
+                        # containing only the group's cover image. The canonical /posts/
+                        # endpoint often serves the full Comet/Relay payload with the
+                        # original album Photo nodes, so retry that endpoint before
+                        # running any image extraction against the preview.
+                        import re as _fb_re
+                        _group_post_match = _fb_re.search(
+                            r"/groups/(\\d+)/(?:permalink|posts)/(\\d+)",
+                            _urlparse(url).path,
+                            _fb_re.I,
+                        )
+                        _photo_marker_pattern = _fb_re.compile(
+                            r'"__isMedia"\\s*:\\s*"Photo"|'
+                            r'"__typename"\\s*:\\s*"Photo"',
+                            _fb_re.I,
+                        )
+                        _initial_photo_markers = len(
+                            _photo_marker_pattern.findall(facebook_page_html)
+                        )
+                        diagnostics["facebook_group_canonical_retry_attempted"] = False
+                        diagnostics["facebook_group_initial_photo_marker_count"] = _initial_photo_markers
+                        if _group_post_match and _initial_photo_markers == 0:
+                            _canonical_group_url = (
+                                "https://www.facebook.com/groups/{}/posts/{}/".format(
+                                    _group_post_match.group(1), _group_post_match.group(2)
+                                )
+                            )
+                            diagnostics["facebook_group_canonical_retry_attempted"] = True
+                            diagnostics["facebook_group_canonical_retry_url"] = _canonical_group_url
+                            try:
+                                _canonical_response = requests.get(
+                                    _canonical_group_url, allow_redirects=True,
+                                    timeout=18, headers=browser_headers,
+                                )
+                                diagnostics["facebook_group_canonical_retry_status"] = (
+                                    _canonical_response.status_code
+                                )
+                                if (
+                                    _canonical_response.status_code < 400
+                                    and "html" in _canonical_response.headers.get(
+                                        "Content-Type", ""
+                                    ).lower()
+                                ):
+                                    _canonical_html = _canonical_response.text[:1500000]
+                                    _canonical_photo_markers = len(
+                                        _photo_marker_pattern.findall(_canonical_html)
+                                    )
+                                    diagnostics["facebook_group_canonical_photo_marker_count"] = (
+                                        _canonical_photo_markers
+                                    )
+                                    if _canonical_photo_markers > _initial_photo_markers:
+                                        facebook_page_html = _canonical_html
+                                        diagnostics["facebook_post_fetch_url"] = (
+                                            _canonical_response.url
+                                        )
+                                        diagnostics["facebook_post_html_length"] = len(
+                                            facebook_page_html
+                                        )
+                                        diagnostics["facebook_group_canonical_retry_selected"] = True
+                                    else:
+                                        diagnostics["facebook_group_canonical_retry_selected"] = False
+                                _canonical_response.close()
+                            except Exception as _canonical_error:
+                                diagnostics["facebook_group_canonical_retry_error"] = (
+                                    str(_canonical_error)[:180]
+                                )
+
                         from urllib.parse import urlparse as _urlparse
                         video_path = _urlparse(url).path.lower()
                         video_html_lower = facebook_page_html.lower()
