@@ -431,6 +431,19 @@ public class MainActivity extends Activity {
         };
 
         String javascript = "(function(){"
+            + "var html=document.documentElement?document.documentElement.innerHTML:'';"
+            + "var photoSet=html.indexOf('PhotoSetAttachment')>=0&&html.indexOf('original_content_id')>=0;"
+            + "var originalId=(html.match(/original_content_id.{0,30}?(\\\\d{8,})/)||[])[1]||'';"
+            + "var sourceOut=[],sourceSeen={};"
+            + "if(photoSet){Array.from(document.querySelectorAll('link[rel=preload][as=image]')).forEach(function(l){"
+            + "var u=l.href||l.getAttribute('href')||'',pre=l.getAttribute('data-preloader')||'';"
+            + "try{var x=new URL(u,location.href);"
+            + "if(!pre.includes('GroupsCometLoggedOutPermalinkQueryRelayPreloader'))return;"
+            + "if(!x.hostname.toLowerCase().endsWith('fbcdn.net'))return;"
+            + "if(!/\\\\/v\\\\/t39\\\\.30808-6\\\\//.test(x.pathname))return;"
+            + "if(/(profile_pic|safe_image|emoji)/i.test(x.pathname))return;"
+            + "var k=x.origin+x.pathname;if(!sourceSeen[k]){sourceSeen[k]=1;sourceOut.push(u);}"
+            + "}catch(e){}});}"
             + "var roots=Array.from(document.querySelectorAll('article,[role=article]'));"
             + "if(!roots.length)roots=[document.body||document];"
             + "roots.sort(function(a,b){return b.querySelectorAll('img').length-a.querySelectorAll('img').length;});"
@@ -451,8 +464,9 @@ public class MainActivity extends Activity {
             + "(b.getAttribute('title')||'')+' '+(b.innerText||'')).toLowerCase();"
             + "return /next|التالي|suivant|siguiente|weiter|次へ/.test(t)&&b.getClientRects().length;});"
             + "if(next)next.click();"
-            + "return JSON.stringify({urls:out,articleCount:roots.length,clickedNext:!!next,"
-            + "title:document.title,url:location.href});})()";
+            + "return JSON.stringify({urls:out,sourcePhotoUrls:sourceOut,photoSet:photoSet,"
+            + "originalContentId:originalId,sourceLength:html.length,articleCount:roots.length,"
+            + "clickedNext:!!next,title:document.title,url:location.href});})()";
 
         collectPass[0] = () -> {
             if (completed[0] || !isCurrentSearch(generation)) return;
@@ -462,12 +476,26 @@ public class MainActivity extends Activity {
                     Object decoded = new org.json.JSONTokener(value).nextValue();
                     JSONObject result = decoded instanceof String
                         ? new JSONObject((String) decoded) : (JSONObject) decoded;
-                    JSONArray urls = result.optJSONArray("urls");
-                    if (urls != null) {
-                        for (int i = 0; i < urls.length(); i++) {
-                            String candidate = urls.optString(i, "");
-                            if (!candidate.isEmpty() && !collected.contains(candidate)) {
-                                collected.add(candidate);
+                    JSONArray sourceUrls = result.optJSONArray("sourcePhotoUrls");
+                    boolean sourcePhotoSet = result.optBoolean("photoSet", false)
+                        && sourceUrls != null && sourceUrls.length() > 0;
+                    if (sourcePhotoSet) {
+                        collected.clear();
+                        for (int i = 0; i < sourceUrls.length(); i++) {
+                            String candidate = sourceUrls.optString(i, "");
+                            if (!candidate.isEmpty() && !collected.contains(candidate)) collected.add(candidate);
+                        }
+                        pass[0] = 13;
+                        pageTitle[0] = result.optString("title", pageTitle[0]);
+                        finalPageUrl[0] = result.optString("url", finalPageUrl[0]);
+                        // A PhotoSetAttachment in the page source is authoritative:
+                        // use only its image preloads, never mix in group/avatar DOM images.
+                    } else {
+                        JSONArray urls = result.optJSONArray("urls");
+                        if (urls != null) {
+                            for (int i = 0; i < urls.length(); i++) {
+                                String candidate = urls.optString(i, "");
+                                if (!candidate.isEmpty() && !collected.contains(candidate)) collected.add(candidate);
                             }
                         }
                     }
@@ -486,11 +514,13 @@ public class MainActivity extends Activity {
                 JSONObject report = new JSONObject();
                 try {
                     report.put("input", link);
-                    report.put("strategy", "facebook_hidden_webview_dom");
+                    report.put("strategy", "facebook_page_source_attached_story_photos");
                     report.put("login_requested", false);
                     report.put("webview_visible", false);
                     report.put("browser_passes", pass[0]);
                     report.put("browser_image_count", collected.size());
+                    report.put("source_photo_count", collected.size());
+                    report.put("source_attachment_type", "PhotoSetAttachment");
                     report.put("page_title", pageTitle[0]);
                     report.put("final_url", finalPageUrl[0]);
                 } catch (Exception ignored) {}
