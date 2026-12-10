@@ -247,8 +247,7 @@ public class MainActivity extends Activity {
         progress.setVisibility(View.VISIBLE);
 
         // Public Facebook group-share posts use the same in-app browser
-        // inspection path proven by the standalone browser probe. If it yields
-        // no post photos, fall back to the existing gallery-dl resolver.
+        // inspection path proven by the standalone browser probe. If it yields        // no post photos, fall back to the existing gallery-dl resolver.
         if (isFacebookGroupPostShare(link)) {
             status.setText("جارٍ فتح منشور Facebook داخل المتصفح واستخراج صوره...");
             extractFacebookGroupPostWithWebView(link, generation);
@@ -488,7 +487,7 @@ public class MainActivity extends Activity {
                         browserReport.put("browser_passes", pass[0]);
                         browserReport.put("browser_image_count", collected.size());
                     } catch (Exception ignored) {}
-                    lastReport = browserReport.toString(2);
+                    lastReport = browserReport.toString();
                     copyReportButton.setText("نسخ تقرير التشخيص");
                     copyReportButton.setVisibility(View.VISIBLE);
                     status.setText("تم العثور على " + collected.size()
@@ -497,8 +496,7 @@ public class MainActivity extends Activity {
                 } else {
                     // No post media in the browser DOM: retain the existing resolver.
                     extractResolvedImages(link, generation);
-                }
-            });
+                }            });
         };
 
         webView.setWebViewClient(new WebViewClient() {
@@ -747,8 +745,7 @@ public class MainActivity extends Activity {
                         videoDiagnostics.put("download_final_url_host", new URL(finalVideoUrl).getHost());
                         videoDiagnostics.put("download_content_length_header", connection.getContentLengthLong());
                         if (responseCode < 200 || responseCode >= 300) {
-                            lastCandidateError = "HTTP " + responseCode;
-                            continue;
+                            lastCandidateError = "HTTP " + responseCode;                            continue;
                         }
                         long contentLength = connection.getContentLengthLong();
                         if (contentLength > 100L * 1024L * 1024L) {
@@ -997,8 +994,7 @@ public class MainActivity extends Activity {
     private void addVideoFrameCandidate(MediaMetadataRetriever retriever,
             File imageFolder, List<FrameCandidate> results,
             long positionMs, int segmentId) throws Exception {
-        Bitmap frame = retriever.getFrameAtTime(
-            positionMs * 1000L, MediaMetadataRetriever.OPTION_CLOSEST);
+        Bitmap frame = retriever.getFrameAtTime(            positionMs * 1000L, MediaMetadataRetriever.OPTION_CLOSEST);
         if (frame == null) return;
         boolean retained = false;
         try {
@@ -1247,7 +1243,6 @@ public class MainActivity extends Activity {
             status.setText("تعذر فتح الصورة: " + e.getMessage());
         }
     }
-
     private void downloadAndPreview(String address) {
         final long generation = searchGeneration;
         status.setText("جارٍ تجهيز الصورة للمعاينة...");
