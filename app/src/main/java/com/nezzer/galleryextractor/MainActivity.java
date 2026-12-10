@@ -49,12 +49,14 @@ public class MainActivity extends Activity {
 
     private static class FrameCandidate {
         final long timeMs;
-        final File file;
+        File file;
+        Bitmap bitmap;
         final int[] signature;
-        FrameCandidate(long timeMs, File file, int[] signature) {
+        FrameCandidate(long timeMs, File file, int[] signature, Bitmap bitmap) {
             this.timeMs = timeMs;
             this.file = file;
             this.signature = signature;
+            this.bitmap = bitmap;
         }
     }
     private EditText linkInput;
@@ -547,13 +549,10 @@ public class MainActivity extends Activity {
                 // Process the complete timeline sequentially with the existing
                 // retriever. This avoids the overhead and instability of parallel
                 // MediaMetadataRetriever instances while keeping progressive results.
-                final long sampleIntervalMs = 750L;
+                // Decode fewer timestamps, compare in memory, and write only
+                // frames that survive duplicate filtering. Render the grid once.
+                final long sampleIntervalMs = 1000L;
                 final long minimumFrameGapMs = 1500L;
-                runOnUiThread(() -> {
-                    progress.setVisibility(View.VISIBLE);
-                    status.setText("جارٍ استخراج اللقطات...");
-                    showVideoMedia(coverUrls, new ArrayList<>());
-                });
                 List<FrameCandidate> selectedCandidates = new ArrayList<>();
                 int sampledFrames = 0;
                 int rejectedSimilarFrames = 0;
@@ -573,54 +572,39 @@ public class MainActivity extends Activity {
                         }
                     }
                     if (reject) {
-                        try { candidate.file.delete(); } catch (Exception ignored) {}
+                        if (candidate.bitmap != null) candidate.bitmap.recycle();
                         rejectedSimilarFrames++;
                         continue;
                     }
 
+                    saveVideoFrameCandidate(candidate, imageFolder, 85);
                     selectedCandidates.add(candidate);
-                    // Keep the shared cleanup list current so failures do not leave
-                    // already-extracted thumbnails behind.
-                    frames.clear();
-                    for (FrameCandidate accepted : selectedCandidates) {
-                        frames.add(accepted.file);
-                    }
-
-                    // Add each accepted frame immediately; do not rebuild the
-                    // entire grid or reload cover images for every update.
-                    final int visibleFrameCount = selectedCandidates.size();
-                    runOnUiThread(() -> {
-                        addVideoFrameThumbnail(candidate.file);
-                        status.setText("جارٍ استخراج اللقطات المختلفة... "
-                            + visibleFrameCount + " لقطة");
-                    });
+                    frames.add(candidate.file);
                 }
 
-                // Always include a final sample at the end of the video.
-                if (durationMs > 0) {
-                    long finalPositionMs = durationMs - 1;
-                    if (finalPositionMs % sampleIntervalMs != 0) {
-                        List<FrameCandidate> current = new ArrayList<>(1);
-                        addVideoFrameCandidate(retriever, imageFolder, current,
-                            finalPositionMs, 0);
-                        if (!current.isEmpty()) {
-                            FrameCandidate candidate = current.get(0);
-                            sampledFrames++;
-                            boolean reject = false;
-                            for (FrameCandidate accepted : selectedCandidates) {
-                                if (candidate.timeMs - accepted.timeMs < minimumFrameGapMs
-                                        || isSimilarFrame(accepted.signature, candidate.signature)) {
-                                    reject = true;
-                                    break;
-                                }
+                // Include the exact final frame when it is not already sampled.
+                if (durationMs > 0 && (durationMs - 1) % sampleIntervalMs != 0) {
+                    List<FrameCandidate> current = new ArrayList<>(1);
+                    addVideoFrameCandidate(retriever, imageFolder, current,
+                        durationMs - 1, 0);
+                    if (!current.isEmpty()) {
+                        FrameCandidate candidate = current.get(0);
+                        sampledFrames++;
+                        boolean reject = false;
+                        for (FrameCandidate accepted : selectedCandidates) {
+                            if (candidate.timeMs - accepted.timeMs < minimumFrameGapMs
+                                    || isSimilarFrame(accepted.signature, candidate.signature)) {
+                                reject = true;
+                                break;
                             }
-                            if (reject) {
-                                try { candidate.file.delete(); } catch (Exception ignored) {}
-                                rejectedSimilarFrames++;
-                            } else {
-                                selectedCandidates.add(candidate);
-                                frames.add(candidate.file);
-                            }
+                        }
+                        if (reject) {
+                            if (candidate.bitmap != null) candidate.bitmap.recycle();
+                            rejectedSimilarFrames++;
+                        } else {
+                            saveVideoFrameCandidate(candidate, imageFolder, 85);
+                            selectedCandidates.add(candidate);
+                            frames.add(candidate.file);
                         }
                     }
                 }
@@ -629,7 +613,7 @@ public class MainActivity extends Activity {
                 videoDiagnostics.put("minimum_frame_time_gap_ms", minimumFrameGapMs);
                 videoDiagnostics.put("parallel_segments", 1);
                 videoDiagnostics.put("frame_selection_strategy",
-                    "sequential_full_timeline_immediate_incremental_display");
+                    "single_pass_in_memory_dedup_then_one_shot_display");
                 videoDiagnostics.put("frames_sampled", sampledFrames);
                 videoDiagnostics.put("similar_or_near_frames_rejected", rejectedSimilarFrames);
                 videoDiagnostics.put("frames_selected", selectedCandidates.size());
@@ -692,23 +676,34 @@ public class MainActivity extends Activity {
         Bitmap frame = retriever.getFrameAtTime(
             positionMs * 1000L, MediaMetadataRetriever.OPTION_CLOSEST);
         if (frame == null) return;
+        boolean retained = false;
         try {
             if (frame.getWidth() < 160 || frame.getHeight() < 160
                     || !isUsefulFrame(frame)) return;
             int[] signature = getFrameSignature(frame);
-            File frameFile = new File(imageFolder,
-                "video-frame-" + segmentId + "-" + positionMs + "-"
-                    + System.nanoTime() + ".jpg");
-            try (FileOutputStream output = new FileOutputStream(frameFile)) {
-                if (!frame.compress(Bitmap.CompressFormat.JPEG, 92, output)) {
-                    frameFile.delete();
-                    return;
-                }
+            results.add(new FrameCandidate(positionMs, null, signature, frame));
+            retained = true;
+        } finally {
+            if (!retained && !frame.isRecycled()) frame.recycle();
+        }
+    }
+
+    private void saveVideoFrameCandidate(FrameCandidate candidate,
+            File imageFolder, int quality) throws Exception {
+        Bitmap frame = candidate.bitmap;
+        if (frame == null) throw new IllegalStateException("Missing decoded frame");
+        File frameFile = new File(imageFolder,
+            "video-frame-0-" + candidate.timeMs + "-" + System.nanoTime() + ".jpg");
+        try (FileOutputStream output = new FileOutputStream(frameFile)) {
+            if (!frame.compress(Bitmap.CompressFormat.JPEG, quality, output)) {
+                frameFile.delete();
+                throw new Exception("تعذر حفظ إحدى لقطات الفيديو.");
             }
-            results.add(new FrameCandidate(positionMs, frameFile, signature));
         } finally {
             frame.recycle();
+            candidate.bitmap = null;
         }
+        candidate.file = frameFile;
     }
 
     private List<FrameCandidate> selectDistinctCandidates(
