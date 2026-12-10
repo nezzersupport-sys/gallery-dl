@@ -461,12 +461,8 @@ public class MainActivity extends Activity {
             if (activeFacebookHandler == handler) activeFacebookHandler = null;
         };
 
-        // Analyze the loaded page source only. The WebView remains invisible and is
-        // used as a browser engine; no rendered-page DOM images are collected or clicked.
-        // Analyze the loaded page source only. The WebView remains invisible and is
-        // used as a browser engine; no rendered-page DOM images are collected or clicked.
-        // Analyze only the loaded HTML source. The browser stays invisible and does not
-        // collect rendered-page images, click controls, or load image resources.
+        // Repeatedly inspect HTML, rendered post DOM and captured fetch/XHR payloads.
+        // The browser remains hidden; no login or private session is requested.
         String javascript = "(function(){"
             + "var html=document.documentElement?document.documentElement.outerHTML:'';"
             + "var source=html.replace(/&amp;/g,'&').replace(/&#38;/g,'&').split(String.fromCharCode(92)+'/').join('/').split(String.fromCharCode(92)+'\\\\\"').join('\"');"
@@ -501,13 +497,15 @@ public class MainActivity extends Activity {
             + "var out=Object.keys(best).map(function(k){return best[k].url;}),domOut=[];"
             + "try{var roots=[].slice.call(document.querySelectorAll('[role=\"article\"],article'));var root=null,rootScore=-1;"
             + "for(var ri2=0;ri2<roots.length;ri2++){var candidateRoot=roots[ri2],candidateHtml=candidateRoot.innerHTML||'',candidateImgs=[].slice.call(candidateRoot.querySelectorAll('img')),score=0;"
-            + "for(var ci=0;ci<candidateImgs.length;ci++){var cw=candidateImgs[ci].naturalWidth||candidateImgs[ci].width||0,ch=candidateImgs[ci].naturalHeight||candidateImgs[ci].height||0,ca=(candidateImgs[ci].alt||'').toLowerCase();if(cw>=220&&ch>=220&&!/profile|cover|group photo/.test(ca))score+=1;}"
+            + "for(var ci=0;ci<candidateImgs.length;ci++){var cw=candidateImgs[ci].naturalWidth||candidateImgs[ci].width||0,ch=candidateImgs[ci].naturalHeight||candidateImgs[ci].height||0,ca=(candidateImgs[ci].alt||'').toLowerCase();if(cw>=180&&ch>=180&&!/profile|cover|group photo/.test(ca))score+=1;}"
             + "if(originalId&&candidateHtml.indexOf(originalId)>=0)score+=1000;if(score>rootScore&&score>0){root=candidateRoot;rootScore=score;}}"
-            + "if(root){var imgs=[].slice.call(root.querySelectorAll('img'));for(var di=0;di<imgs.length;di++){var im=imgs[di],iw=im.naturalWidth||im.width||0,ih=im.naturalHeight||im.height||0;if(iw<220||ih<220)continue;"
+            + "var scope=root||document,imgs=[].slice.call(scope.querySelectorAll('img'));"
+            + "for(var di=0;di<imgs.length;di++){var im=imgs[di],iw=im.naturalWidth||im.width||0,ih=im.naturalHeight||im.height||0;if(iw<180||ih<180)continue;"
             + "var alt=(im.alt||'').toLowerCase(),marker=((im.getAttribute('data-visualcompletion')||'')+' '+(im.getAttribute('data-imgperflogname')||'')).toLowerCase();if(/profile|cover|group photo/.test(alt+' '+marker))continue;"
-            + "var anchor=im.closest('a[href]');if(anchor&&((anchor.href.indexOf('/groups/')>=0)||(anchor.href.indexOf('profile.php')>=0))&&anchor.href.indexOf(originalId)<0)continue;"
-            + "var raw=im.currentSrc||im.src||'';if(!raw)continue;try{var du=new URL(raw,location.href);if(!/(^|\\.)fbcdn\\.net$/i.test(du.hostname))continue;if(!/^https?:$/.test(du.protocol))continue;var key=du.pathname;if(!domBest[key]||iw*ih>domBest[key].score)domBest[key]={url:du.href,score:iw*ih};}catch(e){}}}"
+            + "var raw=im.currentSrc||im.src||'';if(!raw)continue;try{var du=new URL(raw,location.href);if(!/(^|\\.)fbcdn\\.net$/i.test(du.hostname))continue;if(!/^https?:$/.test(du.protocol))continue;var key=du.pathname;if(!domBest[key]||iw*ih>domBest[key].score)domBest[key]={url:du.href,score:iw*ih};}catch(e){}}"
             + "domOut=Object.keys(domBest).map(function(k){return domBest[k].url;});}catch(e){}"
+            + "try{var logs=window.__nezzerNetworkLog||[];for(var ni=0;ni<logs.length;ni++){var body=String(logs[ni].body||'');var re=/https?:\\\\?\\\\?\\\\?\\\\?[^\\\"'\\\\s<>]*fbcdn\\\\.net[^\\\"'\\\\s<>]*/g,match;while((match=re.exec(body))!==null){var candidate=match[0].replace(/\\\\\\//g,'/').replace(/\\\\u0026/g,'&').replace(/&amp;/g,'&');add(candidate);}}}catch(e){}"
+            + "out=Object.keys(best).map(function(k){return best[k].url;});"
             + "var inlineScripts=[];for(var si2=0;si2<scripts.length;si2++){var st=scripts[si2].textContent||'';if(st&&inlineScripts.length<120)inlineScripts.push(st.slice(0,250000));}"
             + "var net=window.__nezzerNetworkLog||[];"
             + "return JSON.stringify({sourcePhotoUrls:out,domPhotoUrls:domOut,photoSet:photoSet,originalContentId:originalId,"
@@ -520,6 +518,14 @@ public class MainActivity extends Activity {
 
         collectPass[0] = () -> {
             if (completed[0] || !isCurrentSearch(generation)) return;
+            // Trigger lazy-loaded post media like the Playwright probe: scroll
+            // the hidden browser in small steps while repeated DOM/network scans run.
+            if (pass[0] % 3 == 0) {
+                webView.evaluateJavascript(
+                    "(function(){var h=Math.max(document.body?document.body.scrollHeight:0,document.documentElement?document.documentElement.scrollHeight:0);window.scrollTo(0,Math.min(h,window.scrollY+Math.max(500,window.innerHeight*0.85)));return h;})()",
+                    null
+                );
+            }
             webView.evaluateJavascript(javascript, value -> {
                 if (completed[0] || !isCurrentSearch(generation)) return;
                 try {
@@ -666,6 +672,7 @@ public class MainActivity extends Activity {
                     ? "" : request.getUrl().toString();
                 if (!isWebUrl(url)) {
                     loadError[0] = "Blocked non-web navigation: " + url;
+                    if (url.regionMatches(true, 0, "fb://", 0, 5)) tryFallback(view);
                     return true;
                 }
                 return false;
@@ -733,7 +740,8 @@ public class MainActivity extends Activity {
         settings.setSupportMultipleWindows(false);
         settings.setUseWideViewPort(true);
         settings.setLoadWithOverviewMode(true);
-        settings.setUserAgentString("Mozilla/5.0 (Linux; Android 15; SM-G9910) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36");
+        // Match the desktop Chromium profile used by the successful GitHub browser probe.
+        settings.setUserAgentString("Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36");
         handler.postDelayed(() -> {
             if (completed[0] || !isCurrentSearch(generation)) return;
             completed[0] = true;
