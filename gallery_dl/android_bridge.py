@@ -325,6 +325,20 @@ def _instagram_post_image_urls(page):
         "instagram_html_carousel_keys": len(re.findall(r"carousel_media", raw, re.I)),
         "instagram_html_cdn_url_count": len(re.findall(r"https?[^\"' ]{0,500}(?:cdninstagram\.com|fbcdn\.net)", raw, re.I)),
     }
+    post_media_keys = (
+        stats["instagram_html_display_url_keys"]
+        + stats["instagram_html_image_versions_keys"]
+        + stats["instagram_html_carousel_keys"]
+    )
+    # Instagram can return a generic login/app shell with hundreds of CDN assets.
+    # Never mistake those logos, icons, or profile assets for the requested post.
+    if stats["instagram_html_has_login"] and not post_media_keys:
+        stats["instagram_html_candidate_count"] = 0
+        stats["instagram_html_photo_count"] = 0
+        stats["instagram_html_candidate_samples"] = []
+        stats["instagram_html_rejected_login_shell"] = True
+        return [], stats
+
 
     def add(value):
         value = unescape((value or "").strip()).replace("\\\\/", "/").replace("\\/", "/")
@@ -364,12 +378,8 @@ def _instagram_post_image_urls(page):
         for match in re.finditer(pattern, raw, re.I):
             add(match.group(1))
 
-    # Some Instagram responses put all carousel renditions in nested arrays whose
-    # braces defeat a shallow JSON regex; collect the CDN URLs directly as fallback.
-    for match in re.finditer(
-            r'"((?:https?:)?\\?/\\?/[^" ]*(?:cdninstagram\.com|fbcdn\.net)[^" ]*)"',
-            raw, re.I):
-        add(match.group(1))
+    # Do not scan arbitrary CDN URLs: login shells contain unrelated logos,
+    # avatars, and interface images that are not media from the requested post.
 
     # Keep likely image resources, not profile pictures or interface assets.
     filtered = []
