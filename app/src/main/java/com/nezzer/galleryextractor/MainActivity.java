@@ -510,6 +510,8 @@ public class MainActivity extends Activity {
                     report.put("source_code_length", sourceLength[0]);
                     report.put("page_title", pageTitle[0]);
                     report.put("final_url", finalPageUrl[0]);
+                    report.put("webview_load_error", loadError[0]);
+                    report.put("fallback_hosts_tried", fallbackIndex[0]);
                 } catch (Exception ignored) {}
                 lastReport = report.toString();
                 copyReportButton.setText("نسخ تقرير التشخيص");
@@ -524,10 +526,42 @@ public class MainActivity extends Activity {
             });
         };
 
+        final String[] loadError = { "" };
+        final int[] fallbackIndex = { 0 };
+        final String[] fallbackUrls = {
+            link.replace("www.facebook.com", "m.facebook.com"),
+            link.replace("www.facebook.com", "touch.facebook.com"),
+            link.replace("www.facebook.com", "mbasic.facebook.com")
+        };
         webView.setWebViewClient(new WebViewClient() {
+            private boolean tryFallback(WebView view) {
+                while (fallbackIndex[0] < fallbackUrls.length) {
+                    String next = fallbackUrls[fallbackIndex[0]++];
+                    if (next.equals(finalPageUrl[0])) continue;
+                    finalPageUrl[0] = next;
+                    view.loadUrl(next);
+                    return true;
+                }
+                return false;
+            }
+            @Override public void onReceivedError(WebView view, int errorCode, String description, String failingUrl) {
+                if (completed[0] || !isCurrentSearch(generation)) return;
+                loadError[0] = "code=" + errorCode + ", description=" + description + ", url=" + failingUrl;
+                if (failingUrl != null && failingUrl.startsWith("http") && tryFallback(view)) return;
+            }
+            @Override public void onReceivedHttpError(WebView view, android.webkit.WebResourceRequest request, android.webkit.WebResourceResponse response) {
+                if (request != null && request.isForMainFrame()) {
+                    loadError[0] = "HTTP " + response.getStatusCode() + " at " + request.getUrl();
+                }
+            }
             @Override public void onPageFinished(WebView view, String loadedUrl) {
                 if (completed[0] || !isCurrentSearch(generation)) return;
                 finalPageUrl[0] = loadedUrl;
+                if (loadedUrl != null && loadedUrl.startsWith("chrome-error://")) {
+                    if (tryFallback(view)) return;
+                    pageTitle[0] = "WebView navigation failed: " + loadError[0];
+                    return;
+                }
                 handler.postDelayed(collectPass[0], 1800);
             }
         });
@@ -553,6 +587,8 @@ public class MainActivity extends Activity {
                 report.put("browser_image_count", collected.size());
                 report.put("page_title", pageTitle[0]);
                 report.put("final_url", finalPageUrl[0]);
+                report.put("webview_load_error", loadError[0]);
+                report.put("fallback_hosts_tried", fallbackIndex[0]);
                 report.put("source_analysis_only", true);
                 report.put("source_code_length", sourceLength[0]);
                 report.put("timeout", true);
