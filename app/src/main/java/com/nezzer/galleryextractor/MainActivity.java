@@ -558,6 +558,7 @@ public class MainActivity extends Activity {
 
                 java.util.concurrent.ExecutorService segmentExecutor =
                     Executors.newFixedThreadPool(segmentCount);
+                final File sourceVideoFile = videoFile;
                 List<java.util.concurrent.Future<List<FrameCandidate>>> segmentTasks =
                     new ArrayList<>();
                 List<FrameCandidate> allCandidates = new ArrayList<>();
@@ -569,7 +570,7 @@ public class MainActivity extends Activity {
                         final long segmentStartMs = durationMs * segmentId / segmentCount;
                         final long segmentEndMs = durationMs * (segmentId + 1) / segmentCount;
                         segmentTasks.add(segmentExecutor.submit(() ->
-                            extractVideoSegment(videoFile, imageFolder, segmentStartMs,
+                            extractVideoSegment(sourceVideoFile, imageFolder, segmentStartMs,
                                 segmentEndMs, durationMs, sampleIntervalMs, taskSegmentId)));
                     }
                     for (java.util.concurrent.Future<List<FrameCandidate>> task : segmentTasks) {
