@@ -646,6 +646,10 @@ public class MainActivity extends Activity {
                             saveVideoFrameCandidate(candidate, imageFolder, 85);
                             selectedCandidates.add(candidate);
                             frames.add(candidate.file);
+                            if (firstTenSecondsShown) {
+                                File readyFrame = candidate.file;
+                                runOnUiThread(() -> addVideoFrameThumbnail(readyFrame));
+                            }
                         }
                     }
                 }
@@ -665,9 +669,10 @@ public class MainActivity extends Activity {
                     throw new Exception("لم نعثر على لقطات واضحة ومختلفة داخل الفيديو.");
                 }
                 List<File> readyFrames = new ArrayList<>(frames);
+                final boolean didIncrementalDisplay = incrementalDisplayStarted;
                 runOnUiThread(() -> {
                     progress.setVisibility(View.GONE);
-                    if (!incrementalDisplayStarted) {
+                    if (!didIncrementalDisplay) {
                         if (coverUrls != null && !coverUrls.isEmpty()) {
                             showVideoMedia(coverUrls, readyFrames);
                         } else {
