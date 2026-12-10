@@ -1243,10 +1243,22 @@ def extract(url, download_dir=None):
                 found.append(value)
 
         if pinterest_input:
-            # Pinterest pins may contain a still image, a video, or both.
-            # Keep media on Pinterest's CDN and classify by the actual file extension.
+            # Pinterest may return progressive media or an HLS playlist marked by gallery-dl as ytdl:.
+            import os
             pinterest_images = []
             pinterest_videos = []
+            hls_candidates = []
+            for line in output_lines:
+                value = line.strip()
+                if value.startswith("ytdl:"):
+                    stream_url = value[5:].strip()
+                    parsed_stream = urlparse(stream_url)
+                    stream_host = (parsed_stream.hostname or "").lower()
+                    if (parsed_stream.scheme in ("http", "https")
+                            and (stream_host == "pinimg.com" or stream_host.endswith(".pinimg.com"))
+                            and parsed_stream.path.lower().endswith(".m3u8")
+                            and stream_url not in hls_candidates):
+                        hls_candidates.append(stream_url)
             for candidate in found:
                 parsed_candidate = urlparse(candidate)
                 candidate_host = (parsed_candidate.hostname or "").lower()
@@ -1257,12 +1269,73 @@ def extract(url, download_dir=None):
                 )
                 if not on_pinterest_cdn:
                     continue
-                if re.search(r"\.(?:jpe?g|png|webp|avif)(?:$|/)", candidate_path):
+                if re.search(r"\\.(?:jpe?g|png|webp|avif)(?:$|/)", candidate_path):
                     if candidate not in pinterest_images:
                         pinterest_images.append(candidate)
-                elif re.search(r"\.(?:mp4|m4v|mov|webm)(?:$|/)", candidate_path):
+                elif re.search(r"\\.(?:mp4|m4v|mov|webm)(?:$|/)", candidate_path):
                     if candidate not in pinterest_videos:
                         pinterest_videos.append(candidate)
+
+            diagnostics["pinterest_hls_candidate_count"] = len(hls_candidates)
+            if hls_candidates and download_dir:
+                try:
+                    import yt_dlp
+                    os.makedirs(download_dir, exist_ok=True)
+                    hls_options = {
+                        "quiet": True,
+                        "no_warnings": True,
+                        "noplaylist": True,
+                        "format": "best",
+                        "outtmpl": os.path.join(download_dir, "pinterest-%(id)s.%(ext)s"),
+                        "overwrites": True,
+                        "continuedl": False,
+                        "nopart": True,
+                        "hls_prefer_native": True,
+                        "http_headers": {
+                            "Referer": "https://www.pinterest.com/",
+                            "User-Agent": "Mozilla/5.0 (Linux; Android 15) AppleWebKit/537.36 Chrome/131.0.0.0 Mobile Safari/537.36",
+                        },
+                        "socket_timeout": 30,
+                        "retries": 2,
+                        "fragment_retries": 3,
+                    }
+                    last_hls_error = None
+                    for hls_url in hls_candidates:
+                        try:
+                            with yt_dlp.YoutubeDL(hls_options) as ydl:
+                                hls_info = ydl.extract_info(hls_url, download=True)
+                                hls_path = ""
+                                for requested in hls_info.get("requested_downloads") or []:
+                                    requested_path = requested.get("filepath") or requested.get("_filename")
+                                    if requested_path and os.path.isfile(requested_path):
+                                        hls_path = requested_path
+                                        break
+                                if not hls_path:
+                                    prepared_path = ydl.prepare_filename(hls_info)
+                                    if os.path.isfile(prepared_path):
+                                        hls_path = prepared_path
+                            if hls_path and os.path.getsize(hls_path) >= 1024:
+                                diagnostics["extraction_method"] = "pinterest_hls_yt_dlp_native_download"
+                                diagnostics["pinterest_hls_downloaded_bytes"] = os.path.getsize(hls_path)
+                                diagnostics["pinterest_hls_file_ext"] = os.path.splitext(hls_path)[1].lower()
+                                diagnostics["extracted_image_count"] = len(pinterest_images)
+                                diagnostics["image_url_valid"] = bool(pinterest_images)
+                                diagnostics["extracted_video_count"] = 1
+                                diagnostics["video_url_valid"] = True
+                                diagnostics["stdout_sample"] = [line.strip()[:220] for line in output_lines[:5]]
+                                return _result(
+                                    urls=pinterest_images,
+                                    video_file=hls_path,
+                                    code=code,
+                                    diagnostics=diagnostics,
+                                )
+                            last_hls_error = "yt-dlp did not create a valid local HLS video file"
+                        except Exception as hls_error:
+                            last_hls_error = "{}: {}".format(
+                                type(hls_error).__name__, str(hls_error)[:180]
+                            )
+                    diagnostics["pinterest_hls_error"] = last_hls_error or "HLS download failed"
+
             diagnostics["stdout_sample"] = [
                 (line.strip()[:220] if not line.strip().startswith(("http://", "https://"))
                  else "{}://{}{}".format(urlsplit(line.strip()).scheme,
@@ -1285,10 +1358,12 @@ def extract(url, download_dir=None):
                     code=code,
                     diagnostics=diagnostics,
                 )
-            return _result(
-                error="لم يُرجع Pinterest رابط صورة أو فيديو صالحاً من نطاق pinimg.com.",
-                code=code, diagnostics=diagnostics,
+            error_message = (
+                "عثر Pinterest على بث HLS لكن تعذر تنزيله."
+                if hls_candidates else
+                "لم يُرجع Pinterest رابط صورة أو فيديو صالحاً من نطاق pinimg.com."
             )
+            return _result(error=error_message, code=code, diagnostics=diagnostics)
 
         if not found:
             message = stderr.getvalue().strip() or (
