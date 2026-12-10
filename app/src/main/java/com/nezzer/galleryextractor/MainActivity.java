@@ -46,6 +46,52 @@ import java.util.Comparator;
 
 public class MainActivity extends Activity {
     private final ExecutorService executor = Executors.newFixedThreadPool(4);
+    private final List<Future<?>> activeTasks = Collections.synchronizedList(new ArrayList<>());
+    private volatile long searchGeneration = 0;
+    private WebView activeInstagramWebView;
+    private Handler activeInstagramHandler;
+
+    private synchronized long beginNewSearch() {
+        searchGeneration++;
+        synchronized (activeTasks) {
+            for (Future<?> task : activeTasks) task.cancel(true);
+            activeTasks.clear();
+        }
+        if (activeInstagramHandler != null) {
+            activeInstagramHandler.removeCallbacksAndMessages(null);
+            activeInstagramHandler = null;
+        }
+        if (activeInstagramWebView != null) {
+            WebView old = activeInstagramWebView;
+            activeInstagramWebView = null;
+            try {
+                old.stopLoading();
+                if (old.getParent() instanceof ViewGroup) ((ViewGroup) old.getParent()).removeView(old);
+                old.destroy();
+            } catch (Exception ignored) {}
+        }
+        return searchGeneration;
+    }
+
+    private boolean isCurrentSearch(long generation) {
+        return generation == searchGeneration;
+    }
+
+    private void requireCurrentSearch(long generation) throws InterruptedException {
+        if (!isCurrentSearch(generation) || Thread.currentThread().isInterrupted()) {
+            throw new InterruptedException("Superseded by a newer search");
+        }
+    }
+
+    private void submitSearchTask(long generation, Runnable work) {
+        Future<?> task = executor.submit(() -> {
+            if (isCurrentSearch(generation) && !Thread.currentThread().isInterrupted()) work.run();
+        });
+        synchronized (activeTasks) {
+            if (isCurrentSearch(generation)) activeTasks.add(task);
+            else task.cancel(true);
+        }
+    }
 
     private static class FrameCandidate {
         final long timeMs;
@@ -159,13 +205,16 @@ public class MainActivity extends Activity {
     private void extractImages() {
         String link = linkInput.getText().toString().trim();
         if (link.isEmpty()) { linkInput.setError("أدخل الرابط أولاً"); return; }
+        final long generation = beginNewSearch();
+        lastReport = "";
+        copyReportButton.setVisibility(View.GONE);
+        grid.removeAllViews();
+        progress.setVisibility(View.VISIBLE);
 
         // Instagram photo posts must bypass gallery-dl/direct HTTP extraction.
         // Instagram commonly rejects that route for photos; use the internal
         // WebView collector immediately. Reel/video URLs do not match /p/.
         if (isInstagramPhotoPost(link)) {
-            grid.removeAllViews();
-            progress.setVisibility(View.VISIBLE);
             status.setText("جارٍ فتح منشور Instagram في المتصفح الداخلي واستخراج الصور...");
             JSONObject initialReport = new JSONObject();
             try {
@@ -173,22 +222,25 @@ public class MainActivity extends Activity {
                 initialReport.put("strategy", "instagram_photo_webview_first");
                 initialReport.put("direct_extraction", "skipped");
             } catch (Exception ignored) {}
-            extractInstagramPhotosWithWebView(link, initialReport.toString());
+            extractInstagramPhotosWithWebView(link, initialReport.toString(), generation);
             return;
         }
 
         // Keep the normal direct resolver for videos and every other platform.
-        extractResolvedImages(link);
+        extractResolvedImages(link, generation);
     }
 
-    private void extractResolvedImages(String link) {
-        grid.removeAllViews();
-        progress.setVisibility(View.VISIBLE);
+    private void extractResolvedImages(String link, long generation) {
         status.setText("جارٍ تحليل الرابط واستخراج الصور...");
-        executor.execute(() -> {
+        submitSearchTask(generation, () -> {
             try {
+                requireCurrentSearch(generation);
+                File searchFolder = new File(getCacheDir(), "search-" + generation);
+                File mediaFolder = new File(searchFolder, "media");
+                if (!mediaFolder.exists() && !mediaFolder.mkdirs()) throw new IllegalStateException("تعذر إنشاء مجلد البحث المؤقت.");
                 PyObject bridge = Python.getInstance().getModule("gallery_dl.android_bridge");
-                PyObject result = bridge.callAttr("extract", link, new File(getCacheDir(), "tiktok").getAbsolutePath());
+                PyObject result = bridge.callAttr("extract", link, mediaFolder.getAbsolutePath());
+                requireCurrentSearch(generation);
                 if (result == null) {
                     throw new IllegalStateException(
                         "Python bridge returned null from extract(); no JSON result was received."
@@ -231,6 +283,7 @@ public class MainActivity extends Activity {
                 } catch (Exception ignored) {}
                 String reportText = report.toString(2);
                 runOnUiThread(() -> {
+                    if (!isCurrentSearch(generation)) return;
                     progress.setVisibility(View.GONE);
                     String normalizedInput = link.toLowerCase(java.util.Locale.ROOT);
                     boolean isPinterestLink = normalizedInput.contains("pinterest.")
@@ -240,7 +293,7 @@ public class MainActivity extends Activity {
                         copyReportButton.setText("نسخ تقرير التشخيص");
                         copyReportButton.setVisibility(View.VISIBLE);
                         status.setText("تم العثور على فيديو Pinterest. جارٍ استخراج اللقطات الذكية...");
-                        processTikTokVideo(videoUrls, videoHeaders, downloadedVideoPath, urls);
+                        processTikTokVideo(videoUrls, videoHeaders, downloadedVideoPath, urls, generation);
                         return;
                     }
                     if (!downloadedVideoPath.isEmpty()) {
@@ -248,7 +301,7 @@ public class MainActivity extends Activity {
                         copyReportButton.setText("نسخ تقرير التشخيص");
                         copyReportButton.setVisibility(View.VISIBLE);
                         status.setText("تم تنزيل الفيديو عبر yt-dlp. جارٍ استخراج اللقطات الذكية...");
-                        processTikTokVideo(videoUrls, videoHeaders, downloadedVideoPath, urls);
+                        processTikTokVideo(videoUrls, videoHeaders, downloadedVideoPath, urls, generation);
                         return;
                     }
                     if (urls.isEmpty() && !videoUrls.isEmpty()) {
@@ -256,12 +309,12 @@ public class MainActivity extends Activity {
                         copyReportButton.setText("نسخ تقرير التشخيص");
                         copyReportButton.setVisibility(View.VISIBLE);
                         status.setText("تم العثور على فيديو. جارٍ استخراج اللقطات الذكية منه...");
-                        processTikTokVideo(videoUrls, videoHeaders, "");
+                        processTikTokVideo(videoUrls, videoHeaders, "", new ArrayList<>(), generation);
                         return;
                     }
                     if (urls.isEmpty() && isInstagramPhotoPost(link)) {
                         status.setText("تعذر الاستخراج المباشر. جارٍ فتح المنشور داخل متصفح داخلي لاستخراج الصور...");
-                        extractInstagramPhotosWithWebView(link, reportText);
+                        extractInstagramPhotosWithWebView(link, reportText, generation);
                         return;
                     }
                     if (urls.isEmpty()) {
@@ -277,7 +330,9 @@ public class MainActivity extends Activity {
                     showImages(urls);
                 });
             } catch (Exception e) {
+                if (!isCurrentSearch(generation)) return;
                 runOnUiThread(() -> {
+                    if (!isCurrentSearch(generation)) return;
                     progress.setVisibility(View.GONE);
                     lastReport = "Exception: " + e.getClass().getName() + "\\nMessage: " + e.getMessage();
                     copyReportButton.setVisibility(View.VISIBLE);
@@ -301,10 +356,13 @@ public class MainActivity extends Activity {
 
     // Instagram may serve a login overlay while still rendering public post media
     // in the browser. Use an isolated, invisible WebView as a final photo-post fallback.
-    private void extractInstagramPhotosWithWebView(String link, String previousReport) {
+    private void extractInstagramPhotosWithWebView(String link, String previousReport, long generation) {
+        if (!isCurrentSearch(generation)) return;
         final WebView webView = new WebView(this);
+        activeInstagramWebView = webView;
         final boolean[] completed = { false };
         final Handler handler = new Handler(Looper.getMainLooper());
+        activeInstagramHandler = handler;
         webView.setVisibility(View.INVISIBLE);
         webView.setAlpha(0f);
         ViewGroup decor = (ViewGroup) getWindow().getDecorView();
@@ -312,7 +370,7 @@ public class MainActivity extends Activity {
         webView.setWebViewClient(new WebViewClient() {
             @Override public void onPageFinished(WebView view, String loadedUrl) {
                 handler.postDelayed(() -> {
-                    if (completed[0]) return;
+                    if (completed[0] || !isCurrentSearch(generation)) return;
                     String javascript = "(function(){"
                         + "var out=[],seen={};"
                         + "function add(u){if(!u)return;try{u=new URL(u,location.href).href;"
@@ -335,8 +393,9 @@ public class MainActivity extends Activity {
                     final boolean[] finished = { false };
                     final Runnable[] collectPass = new Runnable[1];
                     collectPass[0] = () -> {
-                        if (finished[0] || completed[0]) return;
+                        if (finished[0] || completed[0] || !isCurrentSearch(generation)) return;
                         view.evaluateJavascript(javascript, value -> {
+                            if (!isCurrentSearch(generation)) return;
                             try {
                                 Object decoded = new org.json.JSONTokener(value).nextValue();
                                 JSONObject result = decoded instanceof String
@@ -362,6 +421,9 @@ public class MainActivity extends Activity {
                             webView.stopLoading();
                             if (webView.getParent() instanceof ViewGroup) ((ViewGroup) webView.getParent()).removeView(webView);
                             webView.destroy();
+                            if (activeInstagramWebView == webView) activeInstagramWebView = null;
+                            if (activeInstagramHandler == handler) activeInstagramHandler = null;
+                            if (!isCurrentSearch(generation)) return;
                             if (!collectedImages.isEmpty()) {
                                 lastReport = previousReport;
                                 copyReportButton.setText("نسخ تقرير التشخيص");
@@ -387,11 +449,14 @@ public class MainActivity extends Activity {
         settings.setLoadsImagesAutomatically(true);
         settings.setUserAgentString("Mozilla/5.0 (Linux; Android 15; SM-G9910) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36");
         handler.postDelayed(() -> {
-            if (completed[0]) return;
+            if (completed[0] || !isCurrentSearch(generation)) return;
             completed[0] = true;
             webView.stopLoading();
             if (webView.getParent() instanceof ViewGroup) ((ViewGroup) webView.getParent()).removeView(webView);
             webView.destroy();
+            if (activeInstagramWebView == webView) activeInstagramWebView = null;
+            if (activeInstagramHandler == handler) activeInstagramHandler = null;
+            if (!isCurrentSearch(generation)) return;
             lastReport = previousReport;
             copyReportButton.setText("نسخ تقرير التشخيص");
             copyReportButton.setVisibility(View.VISIBLE);
@@ -401,6 +466,8 @@ public class MainActivity extends Activity {
     }
 
     private void showImages(List<String> urls) {
+        final long generation = searchGeneration;
+        if (!isCurrentSearch(generation)) return;
         grid.removeAllViews();
         for (String imageUrl : urls) {
             ImageView image = new ImageView(this);
@@ -411,9 +478,12 @@ public class MainActivity extends Activity {
             params.setMargins(dp(3), dp(3), dp(3), dp(3));
             grid.addView(image, params);
             image.setOnClickListener(v -> downloadAndSend(imageUrl));
-            executor.execute(() -> {
+            submitSearchTask(generation, () -> {
                 Bitmap bitmap = loadBitmap(imageUrl);
-                if (bitmap != null) runOnUiThread(() -> image.setImageBitmap(bitmap));
+                if (bitmap != null) runOnUiThread(() -> {
+                    if (isCurrentSearch(generation) && image.getParent() == grid) image.setImageBitmap(bitmap);
+                    else if (!bitmap.isRecycled()) bitmap.recycle();
+                });
             });
         }
     }
@@ -421,20 +491,22 @@ public class MainActivity extends Activity {
 
     // Keep the original TikTok entry point while sharing the frame decoder with Facebook.
     private void processTikTokVideo(List<String> addresses, JSONObject videoHeaders, String downloadedVideoPath) {
-        processTikTokVideo(addresses, videoHeaders, downloadedVideoPath, new ArrayList<>());
+        processTikTokVideo(addresses, videoHeaders, downloadedVideoPath, new ArrayList<>(), searchGeneration);
     }
 
     // Decode a downloaded video and optionally display its original Facebook cover first.
     private void processTikTokVideo(List<String> addresses, JSONObject videoHeaders,
-                                    String downloadedVideoPath, List<String> coverUrls) {
+                                    String downloadedVideoPath, List<String> coverUrls, long generation) {
         final String inputLink = linkInput.getText().toString().trim();
-        executor.execute(() -> {
+        submitSearchTask(generation, () -> {
             File videoFile = null;
             MediaMetadataRetriever retriever = new MediaMetadataRetriever();
             List<File> frames = new ArrayList<>();
             JSONObject videoDiagnostics = new JSONObject();
             try {
-                File videoFolder = new File(getCacheDir(), "tiktok");
+                requireCurrentSearch(generation);
+                File searchFolder = new File(getCacheDir(), "search-" + generation);
+                File videoFolder = new File(searchFolder, "video");
                 if (!videoFolder.exists() && !videoFolder.mkdirs()) {
                     throw new Exception("تعذر إنشاء مجلد الفيديو المؤقت.");
                 }
@@ -454,6 +526,7 @@ public class MainActivity extends Activity {
                 }
                 if (!validVideoFound) {
                 for (String address : addresses) {
+                    requireCurrentSearch(generation);
                     candidateIndex++;
                     HttpURLConnection connection = null;
                     File candidateFile = new File(videoFolder,
@@ -505,6 +578,7 @@ public class MainActivity extends Activity {
                             byte[] buffer = new byte[32768];
                             int count;
                             while ((count = input.read(buffer)) != -1) {
+                                requireCurrentSearch(generation);
                                 total += count;
                                 if (total > 100L * 1024L * 1024L) {
                                     throw new Exception("تجاوز الفيديو حد 100MB.");
@@ -558,7 +632,7 @@ public class MainActivity extends Activity {
                 long durationMs = durationValue == null ? 0 : Long.parseLong(durationValue);
                 if (durationMs < 500) throw new Exception("تعذر قراءة مدة الفيديو.");
 
-                File imageFolder = new File(getCacheDir(), "images");
+                File imageFolder = new File(searchFolder, "images");
                 if (!imageFolder.exists() && !imageFolder.mkdirs()) {
                     throw new Exception("تعذر إنشاء مجلد الصور المؤقت.");
                 }
@@ -578,6 +652,7 @@ public class MainActivity extends Activity {
                 // interval for the remainder of the video.
                 for (long positionMs = 0; positionMs < durationMs;
                         positionMs += (positionMs < initialWindowMs ? 1000L : sampleIntervalMs)) {
+                    requireCurrentSearch(generation);
                     List<FrameCandidate> current = new ArrayList<>(1);
                     addVideoFrameCandidate(retriever, imageFolder, current, positionMs, 0);
                     if (current.isEmpty()) continue;
@@ -612,6 +687,7 @@ public class MainActivity extends Activity {
                         incrementalDisplayStarted = true;
                         List<File> openingFrames = new ArrayList<>(frames);
                         runOnUiThread(() -> {
+                            if (!isCurrentSearch(generation)) return;
                             if (coverUrls != null && !coverUrls.isEmpty()) {
                                 showVideoMedia(coverUrls, openingFrames);
                             } else {
@@ -621,7 +697,9 @@ public class MainActivity extends Activity {
                         });
                     } else if (firstTenSecondsShown) {
                         File readyFrame = candidate.file;
-                        runOnUiThread(() -> addVideoFrameThumbnail(readyFrame));
+                        runOnUiThread(() -> {
+                            if (isCurrentSearch(generation)) addVideoFrameThumbnail(readyFrame);
+                        });
                     }
                 }
 
@@ -675,6 +753,7 @@ public class MainActivity extends Activity {
                 List<File> readyFrames = new ArrayList<>(frames);
                 final boolean didIncrementalDisplay = incrementalDisplayStarted;
                 runOnUiThread(() -> {
+                    if (!isCurrentSearch(generation)) return;
                     progress.setVisibility(View.GONE);
                     if (!didIncrementalDisplay) {
                         if (coverUrls != null && !coverUrls.isEmpty()) {
@@ -687,6 +766,8 @@ public class MainActivity extends Activity {
                         + " لقطة ذكية. جميع اللقطات متاحة للإرسال إلى Nezzer.");
                 });
             } catch (Exception e) {
+                if (!isCurrentSearch(generation) || e instanceof InterruptedException
+                        || Thread.currentThread().isInterrupted()) return;
                 for (File frame : frames) {
                     try { frame.delete(); } catch (Exception ignored) {}
                 }
@@ -704,6 +785,7 @@ public class MainActivity extends Activity {
                     lastReport = "TikTok video processing error: " + e;
                 }
                 runOnUiThread(() -> {
+                    if (!isCurrentSearch(generation)) return;
                     progress.setVisibility(View.GONE);
                     copyReportButton.setText("نسخ تقرير التشخيص");
                     copyReportButton.setVisibility(View.VISIBLE);
@@ -853,6 +935,8 @@ public class MainActivity extends Activity {
     }
 
     private void showVideoMedia(List<String> coverUrls, List<File> frames) {
+        final long generation = searchGeneration;
+        if (!isCurrentSearch(generation)) return;
         grid.removeAllViews();
         for (String imageUrl : coverUrls) {
             ImageView image = new ImageView(this);
@@ -864,9 +948,12 @@ public class MainActivity extends Activity {
             params.setMargins(dp(3), dp(3), dp(3), dp(3));
             grid.addView(image, params);
             image.setOnClickListener(v -> downloadAndSend(imageUrl));
-            executor.execute(() -> {
+            submitSearchTask(generation, () -> {
                 Bitmap bitmap = loadBitmap(imageUrl);
-                if (bitmap != null) runOnUiThread(() -> image.setImageBitmap(bitmap));
+                if (bitmap != null) runOnUiThread(() -> {
+                    if (isCurrentSearch(generation) && image.getParent() == grid) image.setImageBitmap(bitmap);
+                    else if (!bitmap.isRecycled()) bitmap.recycle();
+                });
             });
         }
         for (File frame : frames) {
@@ -885,6 +972,7 @@ public class MainActivity extends Activity {
     }
 
     private void showLocalFrames(List<File> frames) {
+        if (!isCurrentSearch(searchGeneration)) return;
         grid.removeAllViews();
         for (File frame : frames) {
             ImageView image = new ImageView(this);
@@ -924,8 +1012,9 @@ public class MainActivity extends Activity {
     }
 
     private void downloadAndSend(String address) {
+        final long generation = searchGeneration;
         status.setText("جارٍ تجهيز الصورة...");
-        executor.execute(() -> {
+        submitSearchTask(generation, () -> {
             HttpURLConnection connection = null;
             try {
                 connection = (HttpURLConnection) new URL(address).openConnection();
@@ -939,12 +1028,19 @@ public class MainActivity extends Activity {
                 File target = new File(folder, "nezzer-image-" + System.currentTimeMillis() + extension);
                 try (InputStream input = connection.getInputStream(); FileOutputStream output = new FileOutputStream(target)) {
                     byte[] buffer = new byte[16384]; int count;
-                    while ((count = input.read(buffer)) != -1) output.write(buffer, 0, count);
+                    while ((count = input.read(buffer)) != -1) {
+                    requireCurrentSearch(generation);
+                    output.write(buffer, 0, count);
+                }
                 }
                 Uri uri = FileProvider.getUriForFile(this, getPackageName() + ".provider", target);
-                runOnUiThread(() -> sendToNezzer(uri));
+                runOnUiThread(() -> {
+                    if (isCurrentSearch(generation)) sendToNezzer(uri);
+                });
             } catch (Exception e) {
-                runOnUiThread(() -> status.setText("تعذر تنزيل الصورة: " + e.getMessage()));
+                if (isCurrentSearch(generation)) runOnUiThread(() -> {
+                    if (isCurrentSearch(generation)) status.setText("تعذر تنزيل الصورة: " + e.getMessage());
+                });
             } finally { if (connection != null) connection.disconnect(); }
         });
     }
