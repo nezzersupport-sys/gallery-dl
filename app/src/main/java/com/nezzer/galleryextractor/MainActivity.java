@@ -528,20 +528,21 @@ public class MainActivity extends Activity {
                 if (!imageFolder.exists() && !imageFolder.mkdirs()) {
                     throw new Exception("تعذر إنشاء مجلد الصور المؤقت.");
                 }
-                // Sample more points and compare each candidate with every accepted frame.
-                // Keep compact 8x8 signatures rather than retaining full-resolution bitmaps.
+                // Scan the complete video timeline at regular intervals.
+                // Keep every visually distinct scene; there is no output-frame cap.
+                // Compact signatures avoid retaining full-resolution bitmaps in memory.
                 List<int[]> acceptedSignatures = new ArrayList<>();
-                // Scan the whole timeline before choosing the final thumbnails.
-                // Stopping as soon as 8 unique frames are found biases results toward
-                // the beginning of longer videos.
-                int candidateCount = 36;
+                final long sampleIntervalMs = 500L;
                 int sampledFrames = 0;
                 int rejectedSimilarFrames = 0;
-                for (int i = 0; i < candidateCount; i++) {
-                    long positionMs = Math.max(0, Math.min(durationMs - 1,
-                        (long) (durationMs * (0.03 + 0.94 * i / (candidateCount - 1.0)))));
+                int sampleIndex = 0;
+                long lastSampledPositionMs = -1L;
+                for (long positionMs = 0; positionMs < durationMs;
+                        positionMs += sampleIntervalMs) {
+                    lastSampledPositionMs = positionMs;
                     Bitmap frame = retriever.getFrameAtTime(
                         positionMs * 1000L, MediaMetadataRetriever.OPTION_CLOSEST);
+                    sampleIndex++;
                     if (frame == null) continue;
                     sampledFrames++;
                     if (frame.getWidth() < 160 || frame.getHeight() < 160
@@ -563,7 +564,7 @@ public class MainActivity extends Activity {
                         continue;
                     }
                     File frameFile = new File(imageFolder,
-                        "video-frame-" + System.currentTimeMillis() + "-" + i + ".jpg");
+                        "video-frame-" + System.currentTimeMillis() + "-" + sampleIndex + ".jpg");
                     try (FileOutputStream output = new FileOutputStream(frameFile)) {
                         frame.compress(Bitmap.CompressFormat.JPEG, 92, output);
                     }
@@ -571,25 +572,41 @@ public class MainActivity extends Activity {
                     acceptedSignatures.add(signature);
                     frame.recycle();
                 }
-                // Keep at most 8 distinct frames distributed across the full video.
-                if (frames.size() > 8) {
-                    List<File> selectedFrames = new ArrayList<>();
-                    java.util.HashSet<Integer> selectedIndexes = new java.util.HashSet<>();
-                    for (int i = 0; i < 8; i++) {
-                        int index = Math.round(i * (frames.size() - 1) / 7.0f);
-                        selectedIndexes.add(index);
-                        selectedFrames.add(frames.get(index));
-                    }
-                    for (int i = 0; i < frames.size(); i++) {
-                        if (!selectedIndexes.contains(i)) {
-                            try { frames.get(i).delete(); } catch (Exception ignored) {}
+                // Always inspect the final moment as well, even when duration is not
+                // an exact multiple of the sampling interval.
+                long finalPositionMs = durationMs - 1;
+                if (finalPositionMs >= 0 && finalPositionMs != lastSampledPositionMs) {
+                    Bitmap frame = retriever.getFrameAtTime(
+                        finalPositionMs * 1000L, MediaMetadataRetriever.OPTION_CLOSEST);
+                    if (frame != null) {
+                        sampledFrames++;
+                        if (frame.getWidth() >= 160 && frame.getHeight() >= 160
+                                && isUsefulFrame(frame)) {
+                            int[] signature = getFrameSignature(frame);
+                            boolean similar = false;
+                            for (int[] accepted : acceptedSignatures) {
+                                if (isSimilarFrame(accepted, signature)) {
+                                    similar = true;
+                                    break;
+                                }
+                            }
+                            if (similar) {
+                                rejectedSimilarFrames++;
+                            } else {
+                                File frameFile = new File(imageFolder,
+                                    "video-frame-" + System.currentTimeMillis() + "-final.jpg");
+                                try (FileOutputStream output = new FileOutputStream(frameFile)) {
+                                    frame.compress(Bitmap.CompressFormat.JPEG, 92, output);
+                                }
+                                frames.add(frameFile);
+                                acceptedSignatures.add(signature);
+                            }
                         }
+                        frame.recycle();
                     }
-                    frames.clear();
-                    frames.addAll(selectedFrames);
                 }
-                videoDiagnostics.put("frame_sample_points", candidateCount);
-                videoDiagnostics.put("frame_selection_strategy", "evenly_spaced_across_full_video");
+                videoDiagnostics.put("frame_sample_interval_ms", sampleIntervalMs);
+                videoDiagnostics.put("frame_selection_strategy", "all_distinct_frames_full_timeline_no_limit");
                 videoDiagnostics.put("frames_sampled", sampledFrames);
                 videoDiagnostics.put("similar_frames_rejected", rejectedSimilarFrames);
                 videoDiagnostics.put("frames_selected", frames.size());
