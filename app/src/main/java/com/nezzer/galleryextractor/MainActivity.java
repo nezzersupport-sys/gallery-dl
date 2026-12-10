@@ -410,8 +410,8 @@ public class MainActivity extends Activity {
         final boolean[] completed = { false };
         webView.setVisibility(View.VISIBLE);
         webView.setAlpha(1f);
-        webView.setFocusable(false);
-        webView.setFocusableInTouchMode(false);
+        webView.setFocusable(true);
+        webView.setFocusableInTouchMode(true);
         ViewGroup decor = (ViewGroup) getWindow().getDecorView();
         decor.addView(webView, new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         webView.bringToFront();
@@ -512,9 +512,21 @@ public class MainActivity extends Activity {
         };
 
         webView.setWebViewClient(new WebViewClient() {
+            @Override public void onPageStarted(WebView view, String loadedUrl, android.graphics.Bitmap favicon) {
+                if (!completed[0] && isCurrentSearch(generation)) {
+                    status.setText("يتم فتح صفحة Facebook: " + loadedUrl);
+                }
+            }
             @Override public void onPageFinished(WebView view, String loadedUrl) {
                 if (completed[0] || !isCurrentSearch(generation)) return;
+                status.setText("تم تحميل صفحة Facebook. جارٍ فحص محتوى المنشور...");
                 handler.postDelayed(collectPass[0], 1800);
+            }
+            @Override public void onReceivedError(WebView view, android.webkit.WebResourceRequest request,
+                                                  android.webkit.WebResourceError error) {
+                if (request.isForMainFrame() && !completed[0] && isCurrentSearch(generation)) {
+                    status.setText("تعذر تحميل صفحة Facebook: " + error.getDescription());
+                }
             }
         });
         WebSettings settings = webView.getSettings();
@@ -527,8 +539,14 @@ public class MainActivity extends Activity {
             if (completed[0] || !isCurrentSearch(generation)) return;
             completed[0] = true;
             cleanup.run();
-            if (isCurrentSearch(generation)) extractResolvedImages(link, generation);
-        }, 45000);
+            if (isCurrentSearch(generation)) {
+                progress.setVisibility(View.GONE);
+                status.setText("انتهى وقت فحص صفحة Facebook دون العثور على صور موثوقة. أبقينا صفحة المتصفح ظاهرة للمراجعة.");
+                lastReport = "{\"input\":\"" + link.replace("\\", "\\\\").replace("\"", "\\\"") + "\",\"strategy\":\"facebook_group_visible_webview\",\"timeout\":true}";
+                copyReportButton.setText("نسخ تقرير التشخيص");
+                copyReportButton.setVisibility(View.VISIBLE);
+            }
+        }, 60000);
         webView.loadUrl(link);
     }
 
