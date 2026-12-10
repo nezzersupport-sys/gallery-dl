@@ -1064,7 +1064,6 @@ def extract(url, download_dir=None):
                                     str(_canonical_error)[:180]
                                 )
 
-                        from urllib.parse import urlparse as _urlparse
                         video_path = _urlparse(url).path.lower()
                         video_html_lower = facebook_page_html.lower()
                         video_markers = (
