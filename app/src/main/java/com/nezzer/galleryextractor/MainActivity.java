@@ -975,7 +975,7 @@ public class MainActivity extends Activity {
             grid.addView(image, params);
             image.setOnClickListener(v -> downloadAndSend(imageUrl));
             submitSearchTask(generation, () -> {
-                Bitmap bitmap = loadBitmap(imageUrl);
+                Bitmap bitmap = loadBitmap(imageUrl, generation);
                 if (bitmap != null) runOnUiThread(() -> {
                     if (isCurrentSearch(generation) && image.getParent() == grid) image.setImageBitmap(bitmap);
                     else if (!bitmap.isRecycled()) bitmap.recycle();
