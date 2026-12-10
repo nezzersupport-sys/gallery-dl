@@ -410,8 +410,8 @@ public class MainActivity extends Activity {
         final boolean[] completed = { false };
         webView.setVisibility(View.VISIBLE);
         webView.setAlpha(1f);
-        webView.setFocusable(true);
-        webView.setFocusableInTouchMode(true);
+        webView.setFocusable(false);
+        webView.setFocusableInTouchMode(false);
         ViewGroup decor = (ViewGroup) getWindow().getDecorView();
         decor.addView(webView, new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         webView.bringToFront();
