@@ -1025,7 +1025,18 @@ public class MainActivity extends Activity {
 
     private void showImagePreview(File imageFile) {
         try {
-            Bitmap bitmap = BitmapFactory.decodeFile(imageFile.getAbsolutePath());
+            int maxHeight = (int) (getResources().getDisplayMetrics().heightPixels * 0.68f);
+            int maxWidth = getResources().getDisplayMetrics().widthPixels - dp(48);
+            BitmapFactory.Options bounds = new BitmapFactory.Options();
+            bounds.inJustDecodeBounds = true;
+            BitmapFactory.decodeFile(imageFile.getAbsolutePath(), bounds);
+            BitmapFactory.Options decodeOptions = new BitmapFactory.Options();
+            decodeOptions.inSampleSize = 1;
+            while (bounds.outWidth / decodeOptions.inSampleSize > maxWidth * 2
+                    || bounds.outHeight / decodeOptions.inSampleSize > maxHeight * 2) {
+                decodeOptions.inSampleSize *= 2;
+            }
+            Bitmap bitmap = BitmapFactory.decodeFile(imageFile.getAbsolutePath(), decodeOptions);
             if (bitmap == null) throw new Exception("تعذر فتح ملف الصورة.");
             LinearLayout content = new LinearLayout(this);
             content.setOrientation(LinearLayout.VERTICAL);
@@ -1035,7 +1046,6 @@ public class MainActivity extends Activity {
             preview.setImageBitmap(bitmap);
             preview.setAdjustViewBounds(true);
             preview.setScaleType(ImageView.ScaleType.FIT_CENTER);
-            int maxHeight = (int) (getResources().getDisplayMetrics().heightPixels * 0.68f);
             content.addView(preview, new LinearLayout.LayoutParams(-1, maxHeight));
 
             android.net.Uri uri = FileProvider.getUriForFile(
