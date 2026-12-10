@@ -417,6 +417,8 @@ public class MainActivity extends Activity {
         final String[] finalPageUrl = { link };
         final int[] sourceLength = { 0 };
         final int[] sourcePhotoTypeCount = { 0 };
+        final int[] rawIsMediaCount = { 0 }, rawPhotoSetCount = { 0 }, rawOriginalIdCount = { 0 }, rawTypenameCount = { 0 }, rawViewerCount = { 0 };
+        final int[] srcIsMediaCount = { 0 }, srcPhotoSetCount = { 0 }, srcOriginalIdCount = { 0 }, srcTypenameCount = { 0 }, srcViewerCount = { 0 };
         final int[] sourceOwnerMatchCount = { 0 };
         final int[] sourceViewerCount = { 0 };
         final int[] sourceImageCount = { 0 };
@@ -451,6 +453,9 @@ public class MainActivity extends Activity {
         String javascript = "(function(){"
             + "var html=document.documentElement?document.documentElement.outerHTML:'';"
             + "var source=html.replace(/&amp;/g,'&').replace(/&#38;/g,'&').split(String.fromCharCode(92)+'/').join('/').split(String.fromCharCode(92)+'\\\\\"').join('\"');"
+            + "function occurrences(s,t){var n=0,p=0;while((p=s.indexOf(t,p))>=0){n++;p+=t.length;}return n;}"
+            + "var rawIsMedia=occurrences(html,'__isMedia'),rawPhotoSet=occurrences(html,'PhotoSetAttachment'),rawOriginalId=occurrences(html,'original_content_id'),rawTypename=occurrences(html,'__typename'),rawViewer=occurrences(html,'viewer_image');"
+            + "var srcIsMedia=occurrences(source,'__isMedia'),srcPhotoSet=occurrences(source,'PhotoSetAttachment'),srcOriginalId=occurrences(source,'original_content_id'),srcTypename=occurrences(source,'__typename'),srcViewer=occurrences(source,'viewer_image');"
             + "var photoSet=/PhotoSetAttachment/.test(source)&&/original_content_id/.test(source);"
             + "var originalId=(source.match(/original_content_id.{0,40}?(\\d{8,})/)||[])[1]||'';"
             + "var ownerId=(source.match(/original_content_owner_id.{0,40}?(\\d{5,})/)||[])[1]||'';"
@@ -477,6 +482,8 @@ public class MainActivity extends Activity {
             + "return JSON.stringify({sourcePhotoUrls:out,photoSet:photoSet,originalContentId:originalId,"
             + "originalContentOwnerId:ownerId,photoNodeCount:photoNodes,photoTypeCount:photoTypeCount,"
             + "ownerMatchCount:ownerMatchCount,viewerImageCount:viewerCount,imageUriCount:imageCount,"
+            + "rawIsMedia:rawIsMedia,rawPhotoSet:rawPhotoSet,rawOriginalId:rawOriginalId,rawTypename:rawTypename,rawViewer:rawViewer,"
+            + "srcIsMedia:srcIsMedia,srcPhotoSet:srcPhotoSet,srcOriginalId:srcOriginalId,srcTypename:srcTypename,srcViewer:srcViewer,"
             + "sourceLength:html.length,title:document.title,url:location.href});})()";
 
         collectPass[0] = () -> {
@@ -498,6 +505,16 @@ public class MainActivity extends Activity {
                     }
                     sourceLength[0] = result.optInt("sourceLength", sourceLength[0]);
                     sourcePhotoTypeCount[0] = result.optInt("photoTypeCount", sourcePhotoTypeCount[0]);
+                    rawIsMediaCount[0] = result.optInt("rawIsMedia", rawIsMediaCount[0]);
+                    rawPhotoSetCount[0] = result.optInt("rawPhotoSet", rawPhotoSetCount[0]);
+                    rawOriginalIdCount[0] = result.optInt("rawOriginalId", rawOriginalIdCount[0]);
+                    rawTypenameCount[0] = result.optInt("rawTypename", rawTypenameCount[0]);
+                    rawViewerCount[0] = result.optInt("rawViewer", rawViewerCount[0]);
+                    srcIsMediaCount[0] = result.optInt("srcIsMedia", srcIsMediaCount[0]);
+                    srcPhotoSetCount[0] = result.optInt("srcPhotoSet", srcPhotoSetCount[0]);
+                    srcOriginalIdCount[0] = result.optInt("srcOriginalId", srcOriginalIdCount[0]);
+                    srcTypenameCount[0] = result.optInt("srcTypename", srcTypenameCount[0]);
+                    srcViewerCount[0] = result.optInt("srcViewer", srcViewerCount[0]);
                     sourceOwnerMatchCount[0] = result.optInt("ownerMatchCount", sourceOwnerMatchCount[0]);
                     sourceViewerCount[0] = result.optInt("viewerImageCount", sourceViewerCount[0]);
                     sourceImageCount[0] = result.optInt("imageUriCount", sourceImageCount[0]);
@@ -528,6 +545,16 @@ public class MainActivity extends Activity {
                     report.put("source_analysis_only", true);
                     report.put("source_code_length", sourceLength[0]);
                     report.put("source_photo_type_count", sourcePhotoTypeCount[0]);
+                    report.put("raw_is_media_count", rawIsMediaCount[0]);
+                    report.put("raw_photo_set_count", rawPhotoSetCount[0]);
+                    report.put("raw_original_content_id_count", rawOriginalIdCount[0]);
+                    report.put("raw_typename_count", rawTypenameCount[0]);
+                    report.put("raw_viewer_image_count", rawViewerCount[0]);
+                    report.put("source_is_media_count", srcIsMediaCount[0]);
+                    report.put("source_photo_set_count", srcPhotoSetCount[0]);
+                    report.put("source_original_content_id_count", srcOriginalIdCount[0]);
+                    report.put("source_typename_count", srcTypenameCount[0]);
+                    report.put("source_viewer_image_count_raw", srcViewerCount[0]);
                     report.put("source_owner_match_count", sourceOwnerMatchCount[0]);
                     report.put("source_viewer_image_count", sourceViewerCount[0]);
                     report.put("source_image_uri_count", sourceImageCount[0]);
