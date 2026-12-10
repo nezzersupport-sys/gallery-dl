@@ -301,6 +301,56 @@ def _facebook_og_image_urls(page):
     return result
 
 
+
+def _instagram_post_image_urls(page):
+    """Extract public image media from Instagram post HTML, including carousels.
+
+    Only media fields are considered; generic page images and profile avatars
+    are deliberately excluded. This is a public-page fallback, not an API bypass.
+    """
+    import re
+    from html import unescape
+    from urllib.parse import urlparse
+
+    raw = unescape(page or "")
+    raw = (raw.replace("\\\\/", "/").replace("\\/", "/")
+               .replace("\\u0026", "&").replace("\\\\u0026", "&")
+               .replace("&amp;", "&"))
+    candidates = []
+
+    def add(value):
+        value = unescape((value or "").strip()).replace("\\\\/", "/").replace("\\/", "/")
+        if value.startswith("//"):
+            value = "https:" + value
+        parsed = urlparse(value)
+        host = (parsed.hostname or "").lower()
+        if (parsed.scheme in ("http", "https")
+                and (host.endswith("cdninstagram.com")
+                     or host.endswith("fbcdn.net"))
+                and value not in candidates):
+            candidates.append(value)
+
+    # Instagram's web payload exposes these fields for the post's actual media.
+    for pattern in (
+        r'"(?:display_url|image_url)"\s*:\s*"([^"]+)"',
+        r'"(?:og:image|og:image:url|twitter:image)"\s*:\s*"([^"]+)"',
+    ):
+        for match in re.finditer(pattern, raw, re.I):
+            add(match.group(1))
+
+    # Include all rendition candidates for each carousel item, not just its cover.
+    for container_key in ("image_versions2", "display_resources", "carousel_media"):
+        for match in re.finditer(
+                r'"' + container_key + r'"\s*:\s*(\{.{0,12000}?\}|\[.{0,50000}?\])',
+                raw, re.I | re.S):
+            block = match.group(1)
+            for url_match in re.finditer(
+                    r'"(?:url|src)"\s*:\s*"([^"]+)"', block, re.I):
+                add(url_match.group(1))
+
+    return candidates[:30]
+
+
 def _clean_input_url(value):
     # Keep the first URL only; ignore copied error text around it.
     import re
@@ -814,6 +864,50 @@ def extract(url, download_dir=None):
         is_youtube_url = False
         is_instagram_url = False
         is_instagram_video_url = False
+
+    # Instagram photo posts need a webpage-media fallback: yt-dlp's
+    # Instagram extractor can correctly report "There is no video in this post"
+    # for image-only posts, while gallery-dl may hit a 401 media-info endpoint.
+    if is_instagram_url and input_path.startswith("/p/"):
+        try:
+            from urllib.parse import urlsplit, urlunsplit
+            parts = urlsplit(url)
+            public_post_url = urlunsplit((
+                "https", "www.instagram.com", parts.path, "", ""
+            ))
+            instagram_headers = {
+                "User-Agent": (
+                    "Mozilla/5.0 (Linux; Android 15; SM-G9910) AppleWebKit/537.36 "
+                    "(KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36"
+                ),
+                "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+                "Accept-Language": "en-US,en;q=0.9,ar;q=0.7",
+                "Cache-Control": "no-cache",
+            }
+            instagram_response = requests.get(
+                public_post_url, allow_redirects=True, timeout=18,
+                headers=instagram_headers,
+            )
+            diagnostics["instagram_page_http_status"] = instagram_response.status_code
+            diagnostics["instagram_page_content_type"] = instagram_response.headers.get("Content-Type", "")
+            diagnostics["instagram_page_final_url"] = instagram_response.url
+            if (instagram_response.status_code < 400
+                    and "html" in diagnostics["instagram_page_content_type"].lower()):
+                instagram_html = instagram_response.text[:1800000]
+                diagnostics["instagram_page_html_length"] = len(instagram_html)
+                diagnostics["instagram_page_title"] = _facebook_page_title(instagram_html)[:180]
+                instagram_images = _instagram_post_image_urls(instagram_html)
+                diagnostics["instagram_page_image_count"] = len(instagram_images)
+                if instagram_images:
+                    diagnostics["extraction_method"] = "instagram_public_post_html_images"
+                    diagnostics["instagram_image_count"] = len(instagram_images)
+                    instagram_response.close()
+                    return _result(urls=instagram_images, diagnostics=diagnostics)
+            instagram_response.close()
+        except Exception as instagram_page_error:
+            diagnostics["instagram_page_error"] = "{}: {}".format(
+                type(instagram_page_error).__name__, str(instagram_page_error)[:200]
+            )
 
     if is_tiktok_url or is_youtube_url or is_instagram_url:
         try:
