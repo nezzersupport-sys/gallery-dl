@@ -68,18 +68,22 @@ def _facebook_page_image_urls(page):
     # otherwise only the visible <img> rendition may be found while media URLs
     # hidden in the embedded shared-post payload are missed.
     raw = unescape(page or "")
+    # Decode JSON unicode escapes used by Facebook Relay/Comet media payloads.
     raw = re.sub(
-        r"\\u00([0-9a-fA-F]{2})",
+        r"\\u([0-9a-fA-F]{4})",
         lambda match: chr(int(match.group(1), 16)),
         raw,
     )
-    raw = re.sub(r"\\+/", "/", raw).replace("&amp;", "&")
+    raw = (raw.replace("\\\\/", "/").replace("\\/", "/")
+               .replace("\\\\u0026", "&").replace("\\u0026", "&")
+               .replace("\\\\u003d", "=").replace("\\u003d", "=")
+               .replace("&amp;", "&"))
     from urllib.parse import unquote
-    scan_sources = (raw, unquote(raw))
+    scan_sources = (raw, unquote(raw), unquote(unquote(raw)))
     for source in scan_sources:
-        for match in re.findall(r'https?://[^"\s<>]+', source):
+        for match in re.findall(r'https?://[^"\s<>\\]+', source):
             if "fbcdn.net" in match or "fbsbx.com" in match:
-                parser.add(match.rstrip("),;"))
+                parser.add(match.rstrip("),;]"))
     result = []
     for value in parser.images:
         parsed = urlparse(value)
@@ -88,7 +92,8 @@ def _facebook_page_image_urls(page):
                 and (host.endswith("fbcdn.net") or host.endswith("fbsbx.com"))
                 and value not in result):
             result.append(value)
-    return result[:30]
+    # Preserve later album photos that occur deeper in the embedded payload.
+    return result[:300]
 
 def _facebook_large_image_urls(urls, min_side=600):
     """Keep normal Facebook post-image renditions and ignore UI assets/icons.
@@ -1513,8 +1518,12 @@ def extract(url, download_dir=None):
                     diagnostics["facebook_images_after_filter"] = len(fallback_images)
                     diagnostics["facebook_image_filter"] = "facebook_content_image_rendition"
                     diagnostics["facebook_image_dimension_filter"] = filter_stats
+                    # Capture bounded page structure even when the preview is found:
+                    # group-share albums may keep additional photos in Relay payloads.
+                    diagnostics.update(_facebook_page_structure_probe(facebook_page_html))
                     if fallback_images:
                         diagnostics["extraction_method"] = "facebook_group_post_html_fallback"
+                        diagnostics["facebook_album_photo_count"] = len(fallback_images)
                         return _result(urls=fallback_images, diagnostics=diagnostics)
                     diagnostics["facebook_fallback_error"] = (
                         "No qualifying Facebook post-photo CDN images found in fetched HTML"
