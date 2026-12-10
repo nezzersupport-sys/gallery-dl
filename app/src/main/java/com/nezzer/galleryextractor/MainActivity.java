@@ -419,6 +419,7 @@ public class MainActivity extends Activity {
         final int[] sourcePhotoTypeCount = { 0 };
         final int[] rawIsMediaCount = { 0 }, rawPhotoSetCount = { 0 }, rawOriginalIdCount = { 0 }, rawTypenameCount = { 0 }, rawViewerCount = { 0 };
         final int[] srcIsMediaCount = { 0 }, srcPhotoSetCount = { 0 }, srcOriginalIdCount = { 0 }, srcTypenameCount = { 0 }, srcViewerCount = { 0 };
+        final String[] extraSourceDiagnostics = { "{}" };
         final int[] sourceOwnerMatchCount = { 0 };
         final int[] sourceViewerCount = { 0 };
         final int[] sourceImageCount = { 0 };
@@ -456,6 +457,9 @@ public class MainActivity extends Activity {
             + "function occurrences(s,t){var n=0,p=0;while((p=s.indexOf(t,p))>=0){n++;p+=t.length;}return n;}"
             + "var rawIsMedia=occurrences(html,'__isMedia'),rawPhotoSet=occurrences(html,'PhotoSetAttachment'),rawOriginalId=occurrences(html,'original_content_id'),rawTypename=occurrences(html,'__typename'),rawViewer=occurrences(html,'viewer_image');"
             + "var srcIsMedia=occurrences(source,'__isMedia'),srcPhotoSet=occurrences(source,'PhotoSetAttachment'),srcOriginalId=occurrences(source,'original_content_id'),srcTypename=occurrences(source,'__typename'),srcViewer=occurrences(source,'viewer_image');"
+            + "var broad={attachedStory:occurrences(html,'attached_story'),story:occurrences(html,'story'),photo:occurrences(html,'Photo'),viewer:occurrences(html,'viewer'),graphql:occurrences(html,'graphql'),bbox:occurrences(html,'__bbox'),require:occurrences(html,'require'),script:occurrences(html,'<script'),json:occurrences(html,'application/json')};"
+            + "var scripts=document.scripts||[],inlineScriptChars=0,scriptSrc=[];for(var si=0;si<scripts.length;si++){inlineScriptChars+=(scripts[si].textContent||'').length;if(scripts[si].src&&scriptSrc.length<12)scriptSrc.push(scripts[si].src);}"
+            + "var resources=[],entries=(performance.getEntriesByType&&performance.getEntriesByType('resource'))||[];for(var ri=0;ri<entries.length&&resources.length<18;ri++){var ru=entries[ri].name||'';if(/graphql|photo|story|permalink|api|ajax|require/i.test(ru))resources.push(ru.slice(0,300));}"
             + "var photoSet=/PhotoSetAttachment/.test(source)&&/original_content_id/.test(source);"
             + "var originalId=(source.match(/original_content_id.{0,40}?(\\d{8,})/)||[])[1]||'';"
             + "var ownerId=(source.match(/original_content_owner_id.{0,40}?(\\d{5,})/)||[])[1]||'';"
@@ -484,6 +488,7 @@ public class MainActivity extends Activity {
             + "ownerMatchCount:ownerMatchCount,viewerImageCount:viewerCount,imageUriCount:imageCount,"
             + "rawIsMedia:rawIsMedia,rawPhotoSet:rawPhotoSet,rawOriginalId:rawOriginalId,rawTypename:rawTypename,rawViewer:rawViewer,"
             + "srcIsMedia:srcIsMedia,srcPhotoSet:srcPhotoSet,srcOriginalId:srcOriginalId,srcTypename:srcTypename,srcViewer:srcViewer,"
+            + "broad:broad,scriptCount:scripts.length,inlineScriptChars:inlineScriptChars,scriptSources:scriptSrc,resourceHints:resources,"
             + "sourceLength:html.length,title:document.title,url:location.href});})()";
 
         collectPass[0] = () -> {
@@ -515,6 +520,8 @@ public class MainActivity extends Activity {
                     srcOriginalIdCount[0] = result.optInt("srcOriginalId", srcOriginalIdCount[0]);
                     srcTypenameCount[0] = result.optInt("srcTypename", srcTypenameCount[0]);
                     srcViewerCount[0] = result.optInt("srcViewer", srcViewerCount[0]);
+                    JSONObject extra = result.optJSONObject("broad");
+                    if (extra != null) extraSourceDiagnostics[0] = new JSONObject(result.toString()).toString();
                     sourceOwnerMatchCount[0] = result.optInt("ownerMatchCount", sourceOwnerMatchCount[0]);
                     sourceViewerCount[0] = result.optInt("viewerImageCount", sourceViewerCount[0]);
                     sourceImageCount[0] = result.optInt("imageUriCount", sourceImageCount[0]);
@@ -555,6 +562,7 @@ public class MainActivity extends Activity {
                     report.put("source_original_content_id_count", srcOriginalIdCount[0]);
                     report.put("source_typename_count", srcTypenameCount[0]);
                     report.put("source_viewer_image_count_raw", srcViewerCount[0]);
+                    report.put("source_probe", new JSONObject(extraSourceDiagnostics[0]));
                     report.put("source_owner_match_count", sourceOwnerMatchCount[0]);
                     report.put("source_viewer_image_count", sourceViewerCount[0]);
                     report.put("source_image_uri_count", sourceImageCount[0]);
