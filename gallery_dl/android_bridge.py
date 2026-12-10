@@ -401,6 +401,80 @@ def _facebook_attached_story_image_urls(page):
     }
 
 
+
+def _facebook_album_photo_node_image_urls(page):
+    """Extract image renditions adjacent to Facebook Relay Photo nodes.
+
+    Group-share pages can expose the original post's album as Photo nodes
+    outside the attached_story object. Match each CDN URL to its nearby
+    __isMedia=Photo node and owner context, then keep the richest album owner.
+    """
+    import re
+    from html import unescape
+    from urllib.parse import urlparse
+
+    source = unescape(page or "")
+    source = source.replace("\\\\/", "/").replace("\\/", "/")
+    photo_positions = [m.start() for m in re.finditer(
+        r'"__isMedia"\\s*:\\s*"Photo"', source
+    )]
+    if not photo_positions:
+        return [], {"facebook_album_photo_node_count": 0,
+                    "facebook_album_photo_node_image_count": 0}
+
+    url_pattern = re.compile(
+        r'https?://scontent-[^"\\'\\s<>]+?\\.(?:jpg|jpeg|png|webp)'
+        r'(?:\\?[^"\\'\\s<>]*)?',
+        re.I,
+    )
+    albums = {}
+    for match in url_pattern.finditer(source):
+        uri = match.group(0).replace("\\/", "/").replace("&amp;", "&")
+        parsed = urlparse(uri)
+        if not (parsed.hostname or "").lower().endswith("fbcdn.net"):
+            continue
+
+        # A Photo node and its owner are serialized close to the CDN URI.
+        nearby_start = max(0, match.start() - 1800)
+        nearby_end = min(len(source), match.end() + 1800)
+        nearby = source[nearby_start:nearby_end]
+        nearest_distance = min(abs(pos - match.start()) for pos in photo_positions)
+        if nearest_distance > 1800:
+            continue
+        owner_match = re.search(
+            r'"owner"\\s*:\\s*\\{[^}]{0,300}?"id"\\s*:\\s*"([0-9]{8,20})"',
+            nearby,
+        )
+        if not owner_match:
+            continue
+        owner_id = owner_match.group(1)
+
+        # Use the CDN asset filename as the deduplication key. Keep the
+        # highest-resolution rendition when Facebook serializes thumbnails
+        # and full-size renditions for the same photo.
+        filename = parsed.path.rsplit("/", 1)[-1]
+        dimensions = re.search(r"(?:mx|s)([0-9]{2,4})x([0-9]{2,4})", uri)
+        area = (int(dimensions.group(1)) * int(dimensions.group(2))
+                if dimensions else 0)
+        album = albums.setdefault(owner_id, {})
+        previous = album.get(filename)
+        if previous is None or area > previous[0]:
+            album[filename] = (area, uri)
+
+    if not albums:
+        return [], {"facebook_album_photo_node_count": len(photo_positions),
+                    "facebook_album_photo_node_image_count": 0}
+
+    owner_id, selected = max(albums.items(), key=lambda item: len(item[1]))
+    images = [item[1] for item in selected.values()]
+    return images, {
+        "facebook_album_photo_node_count": len(photo_positions),
+        "facebook_album_photo_node_image_count": len(images),
+        "facebook_album_photo_node_owner_id": owner_id,
+        "facebook_album_photo_node_source": "relay_photo_node_cdn_uri",
+    }
+
+
 def _facebook_embedded_post_image_urls(page):
     """Extract CDN photos scoped to nested Facebook article cards."""
     import re
@@ -1801,10 +1875,27 @@ def extract(url, download_dir=None):
                             diagnostics["facebook_fallback_image_scope"] = "original_embedded_story_only"
                             diagnostics["facebook_image_filter"] = "none_original_story_only"
                         else:
-                            # Retain the existing fallback for other public Facebook layouts.
-                            embedded_images, article_stats = _facebook_embedded_post_image_urls(
+                            # Some group posts expose the original album as Relay
+                            # Photo nodes outside attached_story and Bloks payloads.
+                            album_images, album_stats = _facebook_album_photo_node_image_urls(
                                 facebook_page_html
                             )
+                            diagnostics.update(album_stats)
+                            if album_images:
+                                fallback_images = album_images
+                                filter_stats = {
+                                    "method": "relay_photo_node_cdn_uri",
+                                    "matched": len(fallback_images),
+                                    "dimension_filter": False,
+                                    "scope": "relay_album_photo_nodes_only",
+                                }
+                                diagnostics["facebook_fallback_image_scope"] = "relay_album_photo_nodes"
+                                diagnostics["facebook_image_filter"] = "none_relay_album_only"
+                            else:
+                                # Retain the existing fallback for other public Facebook layouts.
+                                embedded_images, article_stats = _facebook_embedded_post_image_urls(
+                                    facebook_page_html
+                                )
                             diagnostics.update(article_stats)
                             fallback_images = embedded_images or _facebook_page_image_urls(
                                 facebook_page_html
