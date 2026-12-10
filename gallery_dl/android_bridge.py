@@ -1244,6 +1244,40 @@ def extract(url, download_dir=None):
                                 error="لم يعرض فيسبوك صورة معاينة الفيديو في الصفحة المتاحة؛ قد يتطلب المنشور تسجيل الدخول.",
                                 diagnostics=diagnostics,
                             )
+
+                        # Shared group posts may wrap another public post in
+                        # Relay's attached_story object. Prefer that nested
+                        # story's Photo nodes before gallery-dl sees the outer
+                        # group permalink. This branch is deliberately limited
+                        # to group permalinks and leaves direct posts unchanged.
+                        _nested_group_match = re.search(
+                            r"/groups/\d+/(?:permalink|posts)/\d+",
+                            _urlparse(url).path,
+                            _fb_re.I,
+                        )
+                        diagnostics["facebook_nested_attached_story_checked"] = bool(
+                            _nested_group_match
+                        )
+                        if _nested_group_match and facebook_page_html:
+                            _nested_images, _nested_stats = (
+                                _facebook_attached_story_image_urls(facebook_page_html)
+                            )
+                            diagnostics.update(_nested_stats)
+                            if _nested_images:
+                                diagnostics["extraction_method"] = (
+                                    "facebook_group_nested_attached_story"
+                                )
+                                diagnostics["facebook_fallback_image_scope"] = (
+                                    "nested_attached_story_only"
+                                )
+                                diagnostics["facebook_nested_post_image_count"] = len(
+                                    _nested_images
+                                )
+                                post_response.close()
+                                return _result(
+                                    urls=_nested_images,
+                                    diagnostics=diagnostics,
+                                )
                     post_response.close()
                 except requests.RequestException as post_error:
                     diagnostics["facebook_post_fetch_error"] = str(post_error)[:180]
