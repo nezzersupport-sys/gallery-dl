@@ -531,7 +531,10 @@ public class MainActivity extends Activity {
                 // Sample more points and compare each candidate with every accepted frame.
                 // Keep compact 8x8 signatures rather than retaining full-resolution bitmaps.
                 List<int[]> acceptedSignatures = new ArrayList<>();
-                int candidateCount = 24;
+                // Scan the whole timeline before choosing the final thumbnails.
+                // Stopping as soon as 8 unique frames are found biases results toward
+                // the beginning of longer videos.
+                int candidateCount = 36;
                 int sampledFrames = 0;
                 int rejectedSimilarFrames = 0;
                 for (int i = 0; i < candidateCount; i++) {
@@ -567,9 +570,26 @@ public class MainActivity extends Activity {
                     frames.add(frameFile);
                     acceptedSignatures.add(signature);
                     frame.recycle();
-                    if (frames.size() >= 8) break;
+                }
+                // Keep at most 8 distinct frames distributed across the full video.
+                if (frames.size() > 8) {
+                    List<File> selectedFrames = new ArrayList<>();
+                    java.util.HashSet<Integer> selectedIndexes = new java.util.HashSet<>();
+                    for (int i = 0; i < 8; i++) {
+                        int index = Math.round(i * (frames.size() - 1) / 7.0f);
+                        selectedIndexes.add(index);
+                        selectedFrames.add(frames.get(index));
+                    }
+                    for (int i = 0; i < frames.size(); i++) {
+                        if (!selectedIndexes.contains(i)) {
+                            try { frames.get(i).delete(); } catch (Exception ignored) {}
+                        }
+                    }
+                    frames.clear();
+                    frames.addAll(selectedFrames);
                 }
                 videoDiagnostics.put("frame_sample_points", candidateCount);
+                videoDiagnostics.put("frame_selection_strategy", "evenly_spaced_across_full_video");
                 videoDiagnostics.put("frames_sampled", sampledFrames);
                 videoDiagnostics.put("similar_frames_rejected", rejectedSimilarFrames);
                 videoDiagnostics.put("frames_selected", frames.size());
