@@ -159,9 +159,25 @@ public class MainActivity extends Activity {
     private void extractImages() {
         String link = linkInput.getText().toString().trim();
         if (link.isEmpty()) { linkInput.setError("أدخل الرابط أولاً"); return; }
-        // Try the direct HTTP resolver first. Do not block every Facebook share
-        // URL behind a hidden WebView; the Python bridge follows redirects and
-        // tries Facebook's mobile hosts as well.
+
+        // Instagram photo posts must bypass gallery-dl/direct HTTP extraction.
+        // Instagram commonly rejects that route for photos; use the internal
+        // WebView collector immediately. Reel/video URLs do not match /p/.
+        if (isInstagramPhotoPost(link)) {
+            grid.removeAllViews();
+            progress.setVisibility(View.VISIBLE);
+            status.setText("جارٍ فتح منشور Instagram في المتصفح الداخلي واستخراج الصور...");
+            JSONObject initialReport = new JSONObject();
+            try {
+                initialReport.put("input", link);
+                initialReport.put("strategy", "instagram_photo_webview_first");
+                initialReport.put("direct_extraction", "skipped");
+            } catch (Exception ignored) {}
+            extractInstagramPhotosWithWebView(link, initialReport.toString(2));
+            return;
+        }
+
+        // Keep the normal direct resolver for videos and every other platform.
         extractResolvedImages(link);
     }
 
