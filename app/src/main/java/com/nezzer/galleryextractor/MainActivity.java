@@ -542,7 +542,7 @@ public class MainActivity extends Activity {
                     finalPageUrl[0] = result.optString("url", finalPageUrl[0]);
                 } catch (Exception ignored) {}
                 pass[0]++;
-                if (pass[0] < 14) {
+                if (pass[0] < 30) {
                     handler.postDelayed(collectPass[0], 850);
                     return;
                 }
@@ -653,7 +653,7 @@ public class MainActivity extends Activity {
             }
             @Override public void onPageStarted(WebView view, String loadedUrl, Bitmap favicon) {
                 super.onPageStarted(view, loadedUrl, favicon);
-                String hook = "(function(){if(window.__nezzerHooked)return;window.__nezzerHooked=true;window.__nezzerNetworkLog=[];var log=function(o){try{if(window.__nezzerNetworkLog.length<250)window.__nezzerNetworkLog.push(o)}catch(e){}};var f=window.fetch;if(f)window.fetch=function(){var a=arguments;return f.apply(this,a).then(function(r){try{var u=(a[0]&&a[0].url)||a[0]||r.url;r.clone().text().then(function(t){log({kind:'fetch',url:String(u),status:r.status,body:t.slice(0,300000)})}).catch(function(){log({kind:'fetch',url:String(u),status:r.status})})}catch(e){}return r})};var o=XMLHttpRequest.prototype.open,s=XMLHttpRequest.prototype.send;XMLHttpRequest.prototype.open=function(m,u){this.__nz={method:m,url:u};return o.apply(this,arguments)};XMLHttpRequest.prototype.send=function(){this.addEventListener('load',function(){try{var t=this.responseType===''||this.responseType==='text'?this.responseText:'['+this.responseType+']';log({kind:'xhr',method:this.__nz&&this.__nz.method,url:this.responseURL||(this.__nz&&this.__nz.url),status:this.status,body:String(t).slice(0,300000)})}catch(e){} });return s.apply(this,arguments)}})();";
+                String hook = "(function(){if(window.__nezzerHooked)return;window.__nezzerHooked=true;window.__nezzerNetworkLog=[];var log=function(o){try{if(window.__nezzerNetworkLog.length<80)window.__nezzerNetworkLog.push(o)}catch(e){}};var f=window.fetch;if(f)window.fetch=function(){var a=arguments;return f.apply(this,a).then(function(r){try{var u=(a[0]&&a[0].url)||a[0]||r.url;r.clone().text().then(function(t){log({kind:'fetch',url:String(u),status:r.status,body:t.slice(0,60000)})}).catch(function(){log({kind:'fetch',url:String(u),status:r.status})})}catch(e){}return r})};var o=XMLHttpRequest.prototype.open,s=XMLHttpRequest.prototype.send;XMLHttpRequest.prototype.open=function(m,u){this.__nz={method:m,url:u};return o.apply(this,arguments)};XMLHttpRequest.prototype.send=function(){this.addEventListener('load',function(){try{var t=this.responseType===''||this.responseType==='text'?this.responseText:'['+this.responseType+']';log({kind:'xhr',method:this.__nz&&this.__nz.method,url:this.responseURL||(this.__nz&&this.__nz.url),status:this.status,body:String(t).slice(0,60000)})}catch(e){} });return s.apply(this,arguments)}})();";
                 view.evaluateJavascript(hook, null);
             }
             @Override public void onPageFinished(WebView view, String loadedUrl) {
@@ -702,7 +702,7 @@ public class MainActivity extends Activity {
             copyReportButton.setText("نسخ تقرير التشخيص");
             copyReportButton.setVisibility(View.VISIBLE);
             status.setText("انتهت مهلة تحميل منشور Facebook دون استخراج الصور. انسخ تقرير التشخيص.");
-        }, 26000);
+        }, 50000);
         webView.loadUrl(link);
     }
 
