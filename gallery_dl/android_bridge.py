@@ -182,7 +182,6 @@ def _facebook_page_structure_probe(page):
     url_pattern = re.compile(r'https?://[^"\'\s<>]*?fbcdn\.net[^"\'\s<>]*', re.I)
     url_matches = list(url_pattern.finditer(source))
     counts = {
-                            r'"__isMedia"\s*:\s*"Photo"|'
         "facebook_photo_word_count": len(re.findall(r"Photo", source, re.I)),
         "facebook_escaped_is_media_count": source.count('\\\\"__isMedia\\\\"'),
         "facebook_html_entity_is_media_count": source.count("&quot;__isMedia&quot;"),
