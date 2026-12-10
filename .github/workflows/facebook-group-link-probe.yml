@@ -37,7 +37,7 @@ jobs:
           python-version: "3.11"
       - name: Compile and smoke-test
         run: |
-          python -m py_compile tools/facebook_group_probe.py
+          python -m py_compile tools/facebook_group_probe.py tools/facebook_browser_probe.py
           python tools/facebook_group_probe.py --help
 
   probe-from-request:
@@ -77,14 +77,13 @@ jobs:
             facebook-probe-report.json
             probe-html/
             browser-check/
-            browser-check/
           if-no-files-found: error
           retention-days: 7
 
   probe:
     if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 12
     steps:
       - name: Checkout research branch
         uses: actions/checkout@v4
@@ -122,6 +121,7 @@ jobs:
           path: |
             facebook-probe-report.json
             probe-html/
+            browser-check/
           if-no-files-found: error
           retention-days: 7
 
