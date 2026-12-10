@@ -144,6 +144,8 @@ public class MainActivity extends Activity {
     private TextView status;
     private ProgressBar progress;
     private GridLayout grid;
+    private LinearLayout facebookBrowserHost;
+    private LinearLayout resultsPanel;
     private Button copyReportButton;
     private String lastReport = "";
 
@@ -159,12 +161,10 @@ public class MainActivity extends Activity {
     }
 
     private void buildScreen() {
-        ScrollView scroll = new ScrollView(this);
         LinearLayout page = new LinearLayout(this);
         page.setOrientation(LinearLayout.VERTICAL);
-        page.setPadding(dp(18), dp(24), dp(18), dp(20));
+        page.setPadding(dp(14), dp(12), dp(14), dp(12));
         page.setBackgroundColor(Color.rgb(248, 249, 252));
-        scroll.addView(page);
 
         TextView title = new TextView(this);
         title.setText("Nezzer Link Images");
@@ -195,13 +195,25 @@ public class MainActivity extends Activity {
         progress.setVisibility(View.GONE);
         page.addView(progress, new LinearLayout.LayoutParams(-1, dp(5)));
 
+        facebookBrowserHost = new LinearLayout(this);
+        facebookBrowserHost.setOrientation(LinearLayout.VERTICAL);
+        facebookBrowserHost.setVisibility(View.GONE);
+        facebookBrowserHost.setBackgroundColor(Color.WHITE);
+        TextView browserLabel = new TextView(this);
+        browserLabel.setText("معاينة المتصفح");
+        browserLabel.setTextSize(12);
+        browserLabel.setTextColor(Color.DKGRAY);
+        facebookBrowserHost.addView(browserLabel, new LinearLayout.LayoutParams(-1, dp(24)));
+        page.addView(facebookBrowserHost, new LinearLayout.LayoutParams(-1, 0, 1f));
+        resultsPanel = new LinearLayout(this);
+        resultsPanel.setOrientation(LinearLayout.VERTICAL);
         status = new TextView(this);
         status.setText("ألصق رابطاً للبدء.");
         status.setTextSize(13);
         status.setTextColor(Color.DKGRAY);
         status.setPadding(0, dp(12), 0, dp(12));
         status.setTextIsSelectable(true);
-        page.addView(status);
+        resultsPanel.addView(status);
 
         copyReportButton = new Button(this);
         copyReportButton.setText("نسخ تقرير الخطأ");
@@ -213,13 +225,16 @@ public class MainActivity extends Activity {
             clipboard.setPrimaryClip(android.content.ClipData.newPlainText("Nezzer extraction report", lastReport));
             status.setText(status.getText() + "\\nتم نسخ التقرير. أرسله هنا.");
         });
-        page.addView(copyReportButton, new LinearLayout.LayoutParams(-1, dp(48)));
+        resultsPanel.addView(copyReportButton, new LinearLayout.LayoutParams(-1, dp(44)));
 
+        ScrollView resultsScroll = new ScrollView(this);
         grid = new GridLayout(this);
         grid.setColumnCount(3);
         grid.setUseDefaultMargins(true);
-        page.addView(grid, new LinearLayout.LayoutParams(-1, -2));
-        setContentView(scroll);
+        resultsScroll.addView(grid);
+        resultsPanel.addView(resultsScroll, new LinearLayout.LayoutParams(-1, 0, 1f));
+        page.addView(resultsPanel, new LinearLayout.LayoutParams(-1, 0, 1f));
+        setContentView(page);
     }
 
     private void acceptIncomingLink() {
@@ -244,6 +259,7 @@ public class MainActivity extends Activity {
         lastReport = "";
         copyReportButton.setVisibility(View.GONE);
         grid.removeAllViews();
+        facebookBrowserHost.setVisibility(isFacebookGroupPostShare(link) ? View.VISIBLE : View.GONE);
         progress.setVisibility(View.VISIBLE);
 
         // Public Facebook group-share posts use the same in-app browser
@@ -412,9 +428,8 @@ public class MainActivity extends Activity {
         webView.setAlpha(1f);
         webView.setFocusable(false);
         webView.setFocusableInTouchMode(false);
-        ViewGroup decor = (ViewGroup) getWindow().getDecorView();
-        decor.addView(webView, new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-        webView.bringToFront();
+        facebookBrowserHost.removeViews(1, Math.max(0, facebookBrowserHost.getChildCount() - 1));
+        facebookBrowserHost.addView(webView, new LinearLayout.LayoutParams(-1, 0, 1f));
 
         Runnable cleanup = () -> {
             handler.removeCallbacksAndMessages(null);
@@ -477,7 +492,7 @@ public class MainActivity extends Activity {
                     return;
                 }
                 completed[0] = true;
-                cleanup.run();
+                handler.removeCallbacksAndMessages(null);
                 if (!isCurrentSearch(generation)) return;
                 if (!collected.isEmpty()) {
                     progress.setVisibility(View.GONE);
@@ -538,7 +553,7 @@ public class MainActivity extends Activity {
         handler.postDelayed(() -> {
             if (completed[0] || !isCurrentSearch(generation)) return;
             completed[0] = true;
-            cleanup.run();
+            handler.removeCallbacksAndMessages(null);
             if (isCurrentSearch(generation)) {
                 progress.setVisibility(View.GONE);
                 status.setText("انتهى وقت فحص صفحة Facebook دون العثور على صور موثوقة. أبقينا صفحة المتصفح ظاهرة للمراجعة.");
