@@ -445,7 +445,7 @@ public class MainActivity extends Activity {
             + "function add(raw){try{var u=raw.replace(/&amp;/g,'&').replace(/&#38;/g,'&');"
             + "var x=new URL(u,location.href),h=x.hostname.toLowerCase(),p=x.pathname;"
             + "if(!h.endsWith('fbcdn.net')||!/\\/v\\/t39\\.30808-6\\//.test(p))return;"
-            + "var m=p.match(/_(\\d{13,})_n\\./);if(!m||!prefix||!m[1].startsWith(prefix))return;"
+            + "var m=p.match(/_(\\d{13,})_\\d+_n\\./);if(!m||!prefix||!m[1].startsWith(prefix))return;"
             + "var id=m[1],dim=(x.search.match(/[?&]cstp=mx(\\d+)x(\\d+)/)||[]),score=dim.length?Number(dim[1])*Number(dim[2]):0;"
             + "if(!best[id]||score>best[id].score)best[id]={url:x.href,score:score};"
             + "}catch(e){}}"
