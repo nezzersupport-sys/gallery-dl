@@ -1469,25 +1469,44 @@ def extract(url, download_dir=None):
                     and "404" in message)
             )
             if (_is_known_facebook_photo_failure and facebook_page_html):
-                fallback_images = _facebook_page_image_urls(facebook_page_html)
-                diagnostics["facebook_fallback_reason"] = (
-                    "group_permalink_photo_fbid_missing_404"
-                    if _is_group_permalink and "404" in message
-                    else "gallery-dl_missing_fbid"
+                fetched_title = _facebook_page_title(facebook_page_html).lower()
+                login_wall = (
+                    "log in or sign up" in fetched_title
+                    or "login" in fetched_title
+                    or "login_form" in facebook_page_html.lower()
+                    or "name=\"pass\"" in facebook_page_html.lower()
                 )
-                diagnostics["facebook_images_before_filter"] = len(fallback_images)
-                diagnostics["facebook_image_candidate_samples"] = fallback_images[:5]
-                fallback_images, filter_stats = _facebook_large_image_urls(fallback_images)
-                diagnostics["facebook_images_after_filter"] = len(fallback_images)
-                diagnostics["facebook_image_filter"] = "facebook_content_image_rendition"
-                diagnostics["facebook_image_dimension_filter"] = filter_stats
-                if fallback_images:
-                    diagnostics["extraction_method"] = "facebook_group_post_html_fallback"
-                    return _result(urls=fallback_images, diagnostics=diagnostics)
-                diagnostics["facebook_fallback_error"] = (
-                    "No qualifying Facebook post-photo CDN images found in fetched HTML"
-                )
-                diagnostics.update(_facebook_page_structure_probe(facebook_page_html))
+                diagnostics["facebook_fallback_page_title"] = fetched_title[:160]
+                diagnostics["facebook_fallback_blocked_by_login_wall"] = login_wall
+                if login_wall:
+                    # A login/interstitial page can contain unrelated CDN images
+                    # (avatars, group covers, suggested content). Never present
+                    # those as photos from the requested post.
+                    diagnostics["facebook_fallback_error"] = (
+                        "Facebook returned a login wall instead of the group post; "
+                        "unrelated page images were intentionally rejected"
+                    )
+                    diagnostics.update(_facebook_page_structure_probe(facebook_page_html))
+                else:
+                    fallback_images = _facebook_page_image_urls(facebook_page_html)
+                    diagnostics["facebook_fallback_reason"] = (
+                        "group_permalink_photo_fbid_missing_404"
+                        if _is_group_permalink and "404" in message
+                        else "gallery-dl_missing_fbid"
+                    )
+                    diagnostics["facebook_images_before_filter"] = len(fallback_images)
+                    diagnostics["facebook_image_candidate_samples"] = fallback_images[:5]
+                    fallback_images, filter_stats = _facebook_large_image_urls(fallback_images)
+                    diagnostics["facebook_images_after_filter"] = len(fallback_images)
+                    diagnostics["facebook_image_filter"] = "facebook_content_image_rendition"
+                    diagnostics["facebook_image_dimension_filter"] = filter_stats
+                    if fallback_images:
+                        diagnostics["extraction_method"] = "facebook_group_post_html_fallback"
+                        return _result(urls=fallback_images, diagnostics=diagnostics)
+                    diagnostics["facebook_fallback_error"] = (
+                        "No qualifying Facebook post-photo CDN images found in fetched HTML"
+                    )
+                    diagnostics.update(_facebook_page_structure_probe(facebook_page_html))
             return _result(error=message, code=code, diagnostics=diagnostics)
 
         if pinterest_input:
