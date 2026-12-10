@@ -1063,6 +1063,98 @@ def extract(url, download_dir=None):
                                     str(_canonical_error)[:180]
                                 )
 
+                        # Facebook share links can carry the original post owner
+                        # inside the native_post deep-link token. The group permalink
+                        # preview may omit the album entirely; try the public story.php
+                        # representation using those IDs, without cookies or login.
+                        if _group_post_match and not _photo_marker_pattern.search(
+                            facebook_page_html
+                        ):
+                            _story_owner_id = ""
+                            _story_post_id = _group_post_match.group(2)
+                            try:
+                                from urllib.parse import parse_qs as _fb_parse_qs
+                                import base64 as _fb_base64
+                                _native_next = _fb_parse_qs(
+                                    _urlparse(url).query
+                                ).get("_wt_next", [""])[0]
+                                _native_match = _fb_re.search(
+                                    r"native_post/([A-Za-z0-9_=-]+)", _native_next
+                                )
+                                if _native_match:
+                                    _native_token = _native_match.group(1)
+                                    _native_decoded = _fb_base64.urlsafe_b64decode(
+                                        _native_token + "=" * (-len(_native_token) % 4)
+                                    ).decode("utf-8", "ignore")
+                                    _owner_match = _fb_re.search(
+                                        r"S:_I(\\d+):VK:(\\d+)", _native_decoded
+                                    )
+                                    if _owner_match:
+                                        _story_owner_id = _owner_match.group(1)
+                                        _story_post_id = _owner_match.group(2)
+                            except Exception as _native_token_error:
+                                diagnostics["facebook_native_post_token_error"] = (
+                                    str(_native_token_error)[:140]
+                                )
+
+                            diagnostics["facebook_native_post_owner_id"] = _story_owner_id
+                            diagnostics["facebook_native_post_story_id"] = _story_post_id
+                            diagnostics["facebook_story_php_attempt_count"] = 0
+                            if _story_owner_id:
+                                for _story_host in ("www.facebook.com", "m.facebook.com"):
+                                    _story_url = (
+                                        "https://{}/story.php?story_fbid={}&id={}".format(
+                                            _story_host, _story_post_id, _story_owner_id
+                                        )
+                                    )
+                                    diagnostics["facebook_story_php_attempt_count"] += 1
+                                    try:
+                                        _story_response = requests.get(
+                                            _story_url, allow_redirects=True,
+                                            timeout=18, headers=browser_headers,
+                                        )
+                                        _story_status = _story_response.status_code
+                                        _story_html = (
+                                            _story_response.text[:1500000]
+                                            if _story_status < 400 and "html" in
+                                            _story_response.headers.get("Content-Type", "").lower()
+                                            else ""
+                                        )
+                                        _story_markers = len(
+                                            _photo_marker_pattern.findall(_story_html)
+                                        ) if _story_html else 0
+                                        diagnostics[
+                                            "facebook_story_php_{}_status".format(
+                                                _story_host.split(".")[0]
+                                            )
+                                        ] = _story_status
+                                        diagnostics[
+                                            "facebook_story_php_{}_photo_markers".format(
+                                                _story_host.split(".")[0]
+                                            )
+                                        ] = _story_markers
+                                        if _story_markers > len(
+                                            _photo_marker_pattern.findall(facebook_page_html)
+                                        ):
+                                            facebook_page_html = _story_html
+                                            diagnostics["facebook_post_fetch_url"] = (
+                                                _story_response.url
+                                            )
+                                            diagnostics["facebook_post_html_length"] = len(
+                                                facebook_page_html
+                                            )
+                                            diagnostics["facebook_story_php_selected"] = True
+                                            _story_response.close()
+                                            break
+                                        _story_response.close()
+                                    except Exception as _story_error:
+                                        diagnostics[
+                                            "facebook_story_php_{}_error".format(
+                                                _story_host.split(".")[0]
+                                            )
+                                        ] = str(_story_error)[:160]
+                            diagnostics.setdefault("facebook_story_php_selected", False)
+
                         video_path = _urlparse(url).path.lower()
                         video_html_lower = facebook_page_html.lower()
                         video_markers = (
