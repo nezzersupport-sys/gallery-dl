@@ -230,6 +230,86 @@ def _facebook_page_structure_probe(page):
 
 
 
+
+def _facebook_embedded_post_image_urls(page):
+    """Extract CDN photos scoped to nested Facebook article cards, avoiding group chrome."""
+    import re
+    from html import unescape
+    from html.parser import HTMLParser
+    from urllib.parse import urlparse
+
+    class _ArticleParser(HTMLParser):
+        def __init__(self):
+            super().__init__()
+            self.articles = []
+            self.stack = []
+
+        def handle_starttag(self, tag, attrs):
+            values = {key.lower(): value for key, value in attrs if key}
+            if values.get("role", "").lower() == "article":
+                item = {"depth": len(self.stack), "text": [], "images": []}
+                self.articles.append(item)
+                self.stack.append(item)
+            if tag.lower() in ("img", "source"):
+                for key in ("src", "data-src", "data-original"):
+                    value = values.get(key, "")
+                    if not value:
+                        continue
+                    value = unescape(value).replace("\\\\/", "/")
+                    if value.startswith("//"):
+                        value = "https:" + value
+                    parsed = urlparse(value)
+                    host = (parsed.hostname or "").lower()
+                    if (parsed.scheme in ("http", "https")
+                            and (host.endswith("fbcdn.net") or host.endswith("fbsbx.com"))):
+                        for article in self.stack:
+                            if value not in article["images"]:
+                                article["images"].append(value)
+            if tag.lower() in ("img", "source"):
+                return
+
+        def handle_endtag(self, tag):
+            if tag.lower() == "div" and self.stack:
+                # Facebook article containers are divs in its public mobile markup.
+                self.stack.pop()
+
+        def handle_data(self, data):
+            if self.stack:
+                self.stack[-1]["text"].append(data)
+
+    parser = _ArticleParser()
+    try:
+        parser.feed(page or "")
+    except Exception:
+        return [], {"facebook_article_blocks": 0, "facebook_article_image_candidates": 0}
+
+    # Prefer deepest article blocks: a shared post is nested inside the group post.
+    candidates = []
+    for item in parser.articles:
+        if item["images"]:
+            candidates.append((item["depth"], item["images"], " ".join(item["text"])[:180]))
+    if not candidates:
+        return [], {
+            "facebook_article_blocks": len(parser.articles),
+            "facebook_article_image_candidates": 0,
+            "facebook_article_samples": [],
+        }
+    deepest = max(item[0] for item in candidates)
+    selected = []
+    for depth, images, text in candidates:
+        if depth == deepest:
+            for image_url in images:
+                if image_url not in selected:
+                    selected.append(image_url)
+    return selected, {
+        "facebook_article_blocks": len(parser.articles),
+        "facebook_article_image_candidates": len(selected),
+        "facebook_article_samples": [
+            {"depth": depth, "image_count": len(images), "text": text}
+            for depth, images, text in candidates[:5]
+        ],
+    }
+
 def _facebook_page_title(page):
     """Read the document title without treating page metadata as media."""
     import re
@@ -1506,7 +1586,19 @@ def extract(url, download_dir=None):
                     )
                     diagnostics.update(_facebook_page_structure_probe(facebook_page_html))
                 else:
-                    fallback_images = _facebook_page_image_urls(facebook_page_html)
+                    # Shared group posts wrap the original public post in a nested
+                    # article card. Prefer its images over group header/preview assets.
+                    embedded_images, article_stats = _facebook_embedded_post_image_urls(
+                        facebook_page_html
+                    )
+                    diagnostics.update(article_stats)
+                    fallback_images = embedded_images or _facebook_page_image_urls(
+                        facebook_page_html
+                    )
+                    diagnostics["facebook_fallback_image_scope"] = (
+                        "nested_embedded_post_article" if embedded_images
+                        else "whole_public_post_html"
+                    )
                     diagnostics["facebook_fallback_reason"] = (
                         "group_permalink_photo_fbid_missing_404"
                         if _is_group_permalink and "404" in message
