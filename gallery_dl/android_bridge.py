@@ -1219,6 +1219,15 @@ def extract(url, download_dir=None):
             input_host = (urlsplit(url).hostname or "").lower()
         except Exception:
             input_host = ""
+        if (pinterest_input:
+            # A single-pin lookup needs only one Pinterest API request.
+            # Avoid long default retry/backoff delays when Pinterest is slow.
+            argv.extend([
+                "--option", "extractor.pinterest.timeout=20",
+                "--option", "extractor.pinterest.retries=1",
+                "--option", "extractor.pinterest.sleep-request=0",
+                "--option", "extractor.pinterest.sleep-retries=0",
+            ])
         if (input_host == "tiktok.com" or input_host.endswith(".tiktok.com")
                 or input_host == "tiktokv.com" or input_host.endswith(".tiktokv.com")):
             is_tiktok = True
