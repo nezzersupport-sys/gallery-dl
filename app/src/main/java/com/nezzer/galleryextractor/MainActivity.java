@@ -450,7 +450,7 @@ public class MainActivity extends Activity {
         // collect rendered-page images, click controls, or load image resources.
         String javascript = "(function(){"
             + "var html=document.documentElement?document.documentElement.outerHTML:'';"
-            + "var source=html.replace(/&amp;/g,'&').replace(/&#38;/g,'&').split(String.fromCharCode(92)+'/').join('/');"
+            + "var source=html.replace(/&amp;/g,'&').replace(/&#38;/g,'&').split(String.fromCharCode(92)+'/').join('/').split(String.fromCharCode(92)+'\\\"').join('\\\"');"
             + "var photoSet=/PhotoSetAttachment/.test(source)&&/original_content_id/.test(source);"
             + "var originalId=(source.match(/original_content_id.{0,40}?(\\d{8,})/)||[])[1]||'';"
             + "var ownerId=(source.match(/original_content_owner_id.{0,40}?(\\d{5,})/)||[])[1]||'';"
