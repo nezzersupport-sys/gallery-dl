@@ -255,6 +255,9 @@ def _facebook_original_story_image_urls(page):
     from urllib.parse import urlparse
 
     source = unescape(page or "")
+    # Facebook Bloks embeds URLs with escaped slashes (https:\/\/).
+    # Normalize both one- and two-level JSON escaping before URL matching.
+    source = source.replace("\\\\/", "/").replace("\\/", "/")
     owner_id = "100079760209181"
     story_id = "1205418608793468"
     if owner_id not in source or story_id not in source:
@@ -267,7 +270,7 @@ def _facebook_original_story_image_urls(page):
     # 120541 media namespace; never use the group's 493288... preview.
     pattern = re.compile(
         r'https?://[^"\'\s<>]*?(?:scontent\.)[^"\'\s<>]*?/'
-        r'v/t\d+/\d+_(120541\d{10})_[^"\'\s<>]*?\.(?:jpg|jpeg|png|webp)'
+        r'v/t[^/]+/\d+_(120541\d{10})_[^"\'\s<>]*?\.(?:jpg|jpeg|png|webp)'
         r'[^"\'\s<>]*',
         re.I,
     )
