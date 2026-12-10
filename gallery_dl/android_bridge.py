@@ -248,21 +248,22 @@ def _facebook_page_structure_probe(page):
 
 
 def _facebook_attached_story_image_urls(page):
-    """Extract only original photo media rendered by a shared attached_story album."""
+    """Extract original album photos from every nested attached_story Relay object."""
     import json
     import re
     from html import unescape
     from urllib.parse import urlparse
 
     source = unescape(page or "")
-    source = re.sub(
-        r"\\u([0-9a-fA-F]{4})",
-        lambda match: chr(int(match.group(1), 16)),
-        source,
-    )
+    # Keep JSON unicode escapes intact; json.loads decodes them safely. Only
+    # normalize Facebook's escaped URL slashes before scanning JSON objects.
     source = source.replace("\\\\/", "/").replace("\\/", "/")
     marker = re.compile(r'"attached_story"\s*:\s*\{')
     position = 0
+    parsed_count = 0
+    marker_count = 0
+    best_images = []
+    best_photo_ids = []
 
     def object_end(text, start):
         depth = 0
@@ -288,10 +289,31 @@ def _facebook_attached_story_image_urls(page):
                     return index + 1
         return -1
 
+    def collect_photos(value, images, photo_ids):
+        if isinstance(value, dict):
+            if value.get("__isMedia") == "Photo":
+                viewer = value.get("viewer_image") or {}
+                image = value.get("image") or {}
+                uri = viewer.get("uri") or image.get("uri")
+                parsed = urlparse(uri or "")
+                host = (parsed.hostname or "").lower()
+                photo_id = str(value.get("id") or "")
+                if (parsed.scheme in ("http", "https")
+                        and (host.endswith("fbcdn.net") or host.endswith("fbsbx.com"))
+                        and uri not in images):
+                    images.append(uri)
+                    photo_ids.append(photo_id)
+            for child in value.values():
+                collect_photos(child, images, photo_ids)
+        elif isinstance(value, list):
+            for child in value:
+                collect_photos(child, images, photo_ids)
+
     while True:
         match = marker.search(source, position)
         if not match:
             break
+        marker_count += 1
         start = match.end() - 1
         end = object_end(source, start)
         position = match.end()
@@ -299,41 +321,36 @@ def _facebook_attached_story_image_urls(page):
             continue
         try:
             attached = json.loads(source[start:end])
+            parsed_count += 1
         except Exception:
             continue
 
         images = []
+        photo_ids = []
+        collect_photos(attached, images, photo_ids)
+        # Some pages repeat the same Relay story at multiple nesting levels.
+        # Keep the richest photo set instead of returning the first partial node.
+        if len(images) > len(best_images):
+            best_images = images
+            best_photo_ids = photo_ids
 
-        def walk(value):
-            if isinstance(value, dict):
-                if value.get("__isMedia") == "Photo":
-                    viewer = value.get("viewer_image") or {}
-                    image = value.get("image") or {}
-                    uri = viewer.get("uri") or image.get("uri")
-                    parsed = urlparse(uri or "")
-                    host = (parsed.hostname or "").lower()
-                    if (parsed.scheme in ("http", "https")
-                            and (host.endswith("fbcdn.net") or host.endswith("fbsbx.com"))
-                            and uri not in images):
-                        images.append(uri)
-                for child in value.values():
-                    walk(child)
-            elif isinstance(value, list):
-                for child in value:
-                    walk(child)
-
-        walk(attached)
-        if images:
-            return images, {
-                "facebook_attached_story_found": True,
-                "facebook_attached_story_photo_count": len(images),
-                "facebook_attached_story_image_source": "viewer_image.uri",
-            }
+    if best_images:
+        return best_images, {
+            "facebook_attached_story_found": True,
+            "facebook_attached_story_photo_count": len(best_images),
+            "facebook_attached_story_image_source": "attached_story.viewer_image.uri",
+            "facebook_attached_story_marker_count": marker_count,
+            "facebook_attached_story_parsed_object_count": parsed_count,
+            "facebook_attached_story_photo_id_samples": best_photo_ids[:12],
+        }
 
     return [], {
         "facebook_attached_story_found": False,
         "facebook_attached_story_photo_count": 0,
         "facebook_attached_story_image_source": "",
+        "facebook_attached_story_marker_count": marker_count,
+        "facebook_attached_story_parsed_object_count": parsed_count,
+        "facebook_attached_story_photo_id_samples": [],
     }
 
 
