@@ -504,7 +504,7 @@ public class MainActivity extends Activity {
             + "var alt=(im.alt||'').toLowerCase(),marker=((im.getAttribute('data-visualcompletion')||'')+' '+(im.getAttribute('data-imgperflogname')||'')).toLowerCase();if(/profile|cover|group photo/.test(alt+' '+marker))continue;"
             + "var raw=im.currentSrc||im.src||'';if(!raw)continue;try{var du=new URL(raw,location.href);if(!/(^|\\.)fbcdn\\.net$/i.test(du.hostname))continue;if(!/^https?:$/.test(du.protocol))continue;var key=du.pathname;if(!domBest[key]||iw*ih>domBest[key].score)domBest[key]={url:du.href,score:iw*ih};}catch(e){}}"
             + "domOut=Object.keys(domBest).map(function(k){return domBest[k].url;});}catch(e){}"
-            + "try{var logs=window.__nezzerNetworkLog||[];for(var ni=0;ni<logs.length;ni++){var body=String(logs[ni].body||'');var re=/https?:\\\\?\\\\?\\\\?\\\\?[^\\\"'\\\\s<>]*fbcdn\\\\.net[^\\\"'\\\\s<>]*/g,match;while((match=re.exec(body))!==null){var candidate=match[0].replace(/\\\\\\//g,'/').replace(/\\\\u0026/g,'&').replace(/&amp;/g,'&');add(candidate);}}}catch(e){}"
+            + "try{var logs=window.__nezzerNetworkLog||[];for(var ni=0;ni<logs.length;ni++){var body=String(logs[ni].body||'');var re=/https?:[^' ]*fbcdn\\.net[^' ]*/g,match;while((match=re.exec(body))!==null){var candidate=match[0].replace(/\\\\\\//g,'/').replace(/\\\\u0026/g,'&').replace(/&amp;/g,'&');add(candidate);}}}catch(e){}"
             + "out=Object.keys(best).map(function(k){return best[k].url;});"
             + "var inlineScripts=[];for(var si2=0;si2<scripts.length;si2++){var st=scripts[si2].textContent||'';if(st&&inlineScripts.length<120)inlineScripts.push(st.slice(0,250000));}"
             + "var net=window.__nezzerNetworkLog||[];"
