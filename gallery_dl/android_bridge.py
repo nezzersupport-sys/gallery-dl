@@ -337,7 +337,6 @@ def _facebook_attached_story_image_urls(page):
 
     def collect_photos(value, images, photo_ids):
         if isinstance(value, dict):
-                            r'"__isMedia"\s*:\s*"Photo"|'
                 viewer = value.get("viewer_image") or {}
                 image = value.get("image") or {}
                 uri = viewer.get("uri") or image.get("uri")
@@ -415,7 +414,6 @@ def _facebook_album_photo_node_image_urls(page):
     source = unescape(page or "")
     source = source.replace("\\\\/", "/").replace("\\/", "/")
     photo_positions = [m.start() for m in re.finditer(
-                            r'"__isMedia"\s*:\s*"Photo"|'
     )]
     if not photo_positions:
         return [], {"facebook_album_photo_node_count": 0,
@@ -1009,7 +1007,6 @@ def extract(url, download_dir=None):
                             _fb_re.I,
                         )
                         _photo_marker_pattern = _fb_re.compile(
-                            r'"__isMedia"\s*:\s*"Photo"|'
                             r'"__typename"\s*:\s*"Photo"',
                             _fb_re.I,
                         )
@@ -2034,7 +2031,6 @@ def extract(url, download_dir=None):
                     diagnostics["facebook_image_dimension_filter"] = filter_stats
                     return _result(urls=fallback_images, diagnostics=diagnostics)
                 diagnostics["facebook_fallback_error"] = "No Facebook CDN image found in canonical post HTML"
-                            r'"__isMedia"\s*:\s*"Photo"|'
                 diagnostics["facebook_page_has_fbcdn"] = ("fbcdn.net" in facebook_page_html or "fbsbx.com" in facebook_page_html)
                 diagnostics.update(_facebook_page_structure_probe(facebook_page_html))
             except Exception as fallback_exc:
