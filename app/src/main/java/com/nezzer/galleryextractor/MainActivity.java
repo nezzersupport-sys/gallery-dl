@@ -448,7 +448,7 @@ public class MainActivity extends Activity {
                 + "var ss=i.getAttribute('srcset')||'';ss.split(',').forEach(function(v){"
                 + "var u=v.trim().split(/\\s+/)[0];add(u,null);});"
                 + "});"
-                + "root.querySelectorAll('a[href*="photo"],a[href*="/photos/"]').forEach(function(a){"
+                + "root.querySelectorAll('a[href*=photo],a[href*=/photos/]').forEach(function(a){"
                 + "var im=a.querySelector('img');if(im)add(im.currentSrc||im.src,im);});"
                 + "var buttons=Array.from(root.querySelectorAll('button,[role=button]'));"
                 + "var next=buttons.find(function(b){var t=((b.getAttribute('aria-label')||'')+' '+"
@@ -483,11 +483,14 @@ public class MainActivity extends Activity {
                 if (!isCurrentSearch(generation)) return;
                 if (!collected.isEmpty()) {
                     progress.setVisibility(View.GONE);
-                    lastReport = "{\\"input\\":\\"" + link.replace("\\", "\\\\")
-                        .replace("\\"", "\\\\"") + "\\\","
-                        + "\\"strategy\\":\\"facebook_group_webview\\","
-                        + "\\"browser_passes\\":" + pass[0] + ","
-                        + "\\"browser_image_count\\":" + collected.size() + "}";
+                    JSONObject browserReport = new JSONObject();
+                    try {
+                        browserReport.put("input", link);
+                        browserReport.put("strategy", "facebook_group_webview");
+                        browserReport.put("browser_passes", pass[0]);
+                        browserReport.put("browser_image_count", collected.size());
+                    } catch (Exception ignored) {}
+                    lastReport = browserReport.toString(2);
                     copyReportButton.setText("نسخ تقرير التشخيص");
                     copyReportButton.setVisibility(View.VISIBLE);
                     status.setText("تم العثور على " + collected.size()
