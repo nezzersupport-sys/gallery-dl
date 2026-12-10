@@ -494,7 +494,7 @@ public class MainActivity extends Activity {
                     report.put("page_title", pageTitle[0]);
                     report.put("final_url", finalPageUrl[0]);
                 } catch (Exception ignored) {}
-                lastReport = report.toString(2);
+                lastReport = report.toString();
                 copyReportButton.setText("نسخ تقرير التشخيص");
                 copyReportButton.setVisibility(View.VISIBLE);
                 if (!collected.isEmpty()) {
@@ -538,7 +538,7 @@ public class MainActivity extends Activity {
                 report.put("final_url", finalPageUrl[0]);
                 report.put("timeout", true);
             } catch (Exception ignored) {}
-            lastReport = report.toString(2);
+            lastReport = report.toString();
             copyReportButton.setText("نسخ تقرير التشخيص");
             copyReportButton.setVisibility(View.VISIBLE);
             status.setText("انتهت مهلة تحميل منشور Facebook دون استخراج الصور. انسخ تقرير التشخيص.");
@@ -990,7 +990,7 @@ public class MainActivity extends Activity {
                     report.put("input", inputLink);
                     report.put("error", e.getMessage() == null ? e.getClass().getName() : e.getMessage());
                     report.put("diagnostics", videoDiagnostics);
-                    lastReport = report.toString(2);
+                    lastReport = report.toString();
                 } catch (Exception ignored) {
                     lastReport = "TikTok video processing error: " + e;
                 }
