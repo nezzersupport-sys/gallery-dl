@@ -1,0 +1,36 @@
+name: Facebook Browser Probe
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [facebook-browser-probe]
+    paths:
+      - "scripts/facebook-browser-probe.mjs"
+      - ".github/workflows/facebook-browser-probe.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  chromium-probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Install Chromium automation
+        run: |
+          npm install --no-save playwright
+          npx playwright install --with-deps chromium
+      - name: Open public Facebook posts in real Chromium
+        run: node scripts/facebook-browser-probe.mjs
+      - name: Upload browser evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: facebook-browser-probe
+          path: browser-probe-output/
+          if-no-files-found: warn
+          retention-days: 3
