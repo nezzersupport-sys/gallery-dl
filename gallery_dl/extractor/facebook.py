@@ -87,15 +87,20 @@ class FacebookExtractor(Extractor):
         return directory
 
     def parse_photo_page(self, photo_page):
+        photo_permalink = text.extr(
+            photo_page,
+            '"url":"https:\\/\\/www.facebook.com\\/photo\\/?fbid=',
+            '"'
+        )
+        photo_set_id = (
+            photo_permalink.split("&set=", 1)[1].split("&", 1)[0]
+            if "&set=" in photo_permalink else None
+        )
         photo = {
             "id": text.extr(
                 photo_page, '"__isNode":"Photo","id":"', '"'
             ),
-            "set_id": text.extr(
-                photo_page,
-                '"url":"https:\\/\\/www.facebook.com\\/photo\\/?fbid=',
-                '"'
-            ).rsplit("&set=", 1)[-1],
+            "set_id": photo_set_id,
             "username": self.decode_all(text.extr(
                 photo_page, '"owner":{"__typename":"User","name":"', '"'
             )),
@@ -407,16 +412,29 @@ class FacebookPhotoExtractor(FacebookExtractor):
         photo = self.parse_photo_page(photo_page)
         photo["num"] = i
 
-        set_url = f"{self.root}/media/set/?set={photo['set_id']}"
-        set_page = self.request(set_url).text
-
-        directory = self.parse_set_page(set_page)
+        if photo.get("set_id"):
+            set_url = f"{self.root}/media/set/?set={photo['set_id']}"
+            set_page = self.request(set_url).text
+            directory = self.parse_set_page(set_page)
+        else:
+            # Standalone post photos do not always expose a media-set token.
+            # Do not request /media/set/?set= with an empty identifier.
+            directory = {
+                "set_id": "",
+                "title": photo.get("caption") or "Photos",
+                "username": photo.get("username"),
+                "user_id": photo.get("user_id"),
+                "user_pfbid": photo.get("user_pfbid", ""),
+            }
 
         for key in ("set_id", "title", "user_id", "user_pfbid", "username"):
             if not directory.get(key):
                 directory[key] = photo.get(key)
             elif not photo.get(key):
                 photo[key] = directory.get(key)
+
+        if not photo.get("url"):
+            raise self.exc.NotFoundError("Could not find the photo URL in this Facebook post")
 
         yield Message.Directory, "", directory
         yield Message.Url, photo["url"], photo
