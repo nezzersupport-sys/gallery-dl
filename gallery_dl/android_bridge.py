@@ -240,12 +240,12 @@ def _facebook_attached_story_image_urls(page):
 
     source = unescape(page or "")
     source = re.sub(
-        r"\\\\u([0-9a-fA-F]{4})",
+        r"\\u([0-9a-fA-F]{4})",
         lambda match: chr(int(match.group(1), 16)),
         source,
     )
     source = source.replace("\\\\/", "/").replace("\\/", "/")
-    marker = re.compile(r'"attached_story"\\s*:\\s*\\{')
+    marker = re.compile(r'"attached_story"\s*:\s*\{')
     position = 0
 
     def object_end(text, start):
