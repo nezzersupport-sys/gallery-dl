@@ -337,17 +337,17 @@ def _facebook_attached_story_image_urls(page):
 
     def collect_photos(value, images, photo_ids):
         if isinstance(value, dict):
-                viewer = value.get("viewer_image") or {}
-                image = value.get("image") or {}
-                uri = viewer.get("uri") or image.get("uri")
-                parsed = urlparse(uri or "")
-                host = (parsed.hostname or "").lower()
-                photo_id = str(value.get("id") or "")
-                if (parsed.scheme in ("http", "https")
-                        and (host.endswith("fbcdn.net") or host.endswith("fbsbx.com"))
-                        and uri not in images):
-                    images.append(uri)
-                    photo_ids.append(photo_id)
+            viewer = value.get("viewer_image") or {}
+            image = value.get("image") or {}
+            uri = viewer.get("uri") or image.get("uri")
+            parsed = urlparse(uri or "")
+            host = (parsed.hostname or "").lower()
+            photo_id = str(value.get("id") or "")
+            if (parsed.scheme in ("http", "https")
+                    and (host.endswith("fbcdn.net") or host.endswith("fbsbx.com"))
+                    and uri not in images):
+                images.append(uri)
+                photo_ids.append(photo_id)
             for child in value.values():
                 collect_photos(child, images, photo_ids)
         elif isinstance(value, list):
