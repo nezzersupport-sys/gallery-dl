@@ -414,6 +414,7 @@ def _facebook_album_photo_node_image_urls(page):
     source = unescape(page or "")
     source = source.replace("\\\\/", "/").replace("\\/", "/")
     photo_positions = [m.start() for m in re.finditer(
+        r'"__isMedia"\s*:\s*"Photo"', source, re.I
     )]
     if not photo_positions:
         return [], {"facebook_album_photo_node_count": 0,
@@ -1007,6 +1008,7 @@ def extract(url, download_dir=None):
                             _fb_re.I,
                         )
                         _photo_marker_pattern = _fb_re.compile(
+                            r'"__isMedia"\s*:\s*"Photo"|'
                             r'"__typename"\s*:\s*"Photo"',
                             _fb_re.I,
                         )
