@@ -416,6 +416,12 @@ public class MainActivity extends Activity {
         final String[] pageTitle = { "" };
         final String[] finalPageUrl = { link };
         final int[] sourceLength = { 0 };
+        final int[] sourcePhotoTypeCount = { 0 };
+        final int[] sourceOwnerMatchCount = { 0 };
+        final int[] sourceViewerCount = { 0 };
+        final int[] sourceImageCount = { 0 };
+        final String[] originalContentId = { "" };
+        final String[] originalContentOwnerId = { "" };
         final String[] loadError = { "" };
         final int[] fallbackIndex = { 0 };
         final String[] fallbackUrls = {
@@ -463,8 +469,8 @@ public class MainActivity extends Activity {
             + "var segment=source.slice(at,end);"
             + "var ownerRe=new RegExp('\\\"owner\\\"\\\\s*:\\\\s*\\\\{[^}]{0,500}\\\"id\\\"\\\\s*:\\\\s*\\\"'+ownerId+'\\\"');"
             + "if(ownerRe.test(segment)){ownerMatchCount++;"
-            + "var viewer=segment.match(/\\\"viewer_image\\\"\\\\s*:\\\\s*\\\\{[^}]{0,500}?\\\"uri\\\"\\\\s*:\\\\s*\\\"([^\\\"]+)\\\"/);"
-            + "var image=segment.match(/\\\"image\\\"\\\\s*:\\\\s*\\\\{[^}]{0,500}?\\\"uri\\\"\\\\s*:\\\\s*\\\"([^\\\"]+)\\\"/);"
+            + "var viewer=segment.match(/\\\"viewer_image\\\"\\s*:\\s*\\{[^}]{0,500}?\\\"uri\\\"\\s*:\\s*\\\"([^\\\"]+)\\\"/);"
+            + "var image=segment.match(/\\\"image\\\"\\s*:\\s*\\{[^}]{0,500}?\\\"uri\\\"\\s*:\\s*\\\"([^\\\"]+)\\\"/);"
             + "if(viewer){viewerCount++;add(viewer[1]);}else if(image){imageCount++;add(image[1]);}"
             + "photoNodes++;}at+=token.length;}}"
             + "var out=Object.keys(best).map(function(k){return best[k].url;});"
@@ -491,6 +497,12 @@ public class MainActivity extends Activity {
                         pass[0] = 13;
                     }
                     sourceLength[0] = result.optInt("sourceLength", sourceLength[0]);
+                    sourcePhotoTypeCount[0] = result.optInt("photoTypeCount", sourcePhotoTypeCount[0]);
+                    sourceOwnerMatchCount[0] = result.optInt("ownerMatchCount", sourceOwnerMatchCount[0]);
+                    sourceViewerCount[0] = result.optInt("viewerImageCount", sourceViewerCount[0]);
+                    sourceImageCount[0] = result.optInt("imageUriCount", sourceImageCount[0]);
+                    originalContentId[0] = result.optString("originalContentId", originalContentId[0]);
+                    originalContentOwnerId[0] = result.optString("originalContentOwnerId", originalContentOwnerId[0]);
                     pageTitle[0] = result.optString("title", pageTitle[0]);
                     finalPageUrl[0] = result.optString("url", finalPageUrl[0]);
                 } catch (Exception ignored) {}
@@ -515,8 +527,12 @@ public class MainActivity extends Activity {
                     report.put("source_attachment_type", "PhotoSetAttachment");
                     report.put("source_analysis_only", true);
                     report.put("source_code_length", sourceLength[0]);
-                    report.put("source_photo_node_count", 0);
-                    report.put("source_owner_match_count", 0);
+                    report.put("source_photo_type_count", sourcePhotoTypeCount[0]);
+                    report.put("source_owner_match_count", sourceOwnerMatchCount[0]);
+                    report.put("source_viewer_image_count", sourceViewerCount[0]);
+                    report.put("source_image_uri_count", sourceImageCount[0]);
+                    report.put("original_content_id", originalContentId[0]);
+                    report.put("original_content_owner_id", originalContentOwnerId[0]);
                     report.put("page_title", pageTitle[0]);
                     report.put("final_url", finalPageUrl[0]);
                     report.put("webview_load_error", loadError[0]);
