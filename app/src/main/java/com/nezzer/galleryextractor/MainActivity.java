@@ -408,12 +408,13 @@ public class MainActivity extends Activity {
         final Handler handler = new Handler(Looper.getMainLooper());
         activeFacebookHandler = handler;
         final boolean[] completed = { false };
-        webView.setVisibility(View.INVISIBLE);
-        webView.setAlpha(0f);
+        webView.setVisibility(View.VISIBLE);
+        webView.setAlpha(1f);
         webView.setFocusable(false);
         webView.setFocusableInTouchMode(false);
         ViewGroup decor = (ViewGroup) getWindow().getDecorView();
-        decor.addView(webView, new ViewGroup.LayoutParams(dp(360), dp(640)));
+        decor.addView(webView, new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        webView.bringToFront();
 
         Runnable cleanup = () -> {
             handler.removeCallbacksAndMessages(null);
@@ -433,7 +434,7 @@ public class MainActivity extends Activity {
             if (completed[0] || !isCurrentSearch(generation)) return;
             String javascript = "(function(){"
                 + "var roots=Array.from(document.querySelectorAll('article,[role=article]'));"
-                + "if(!roots.length)roots=[document.body||document];"
+                + "if(!roots.length)return JSON.stringify({urls:[],articleCount:0,clickedNext:false,title:document.title,url:location.href});"
                 + "roots.sort(function(a,b){return b.querySelectorAll('img').length-a.querySelectorAll('img').length;});"
                 + "var root=roots[0],out=[],seen={};"
                 + "function add(u,img){if(!u)return;try{u=new URL(u,location.href).href;"
@@ -471,7 +472,7 @@ public class MainActivity extends Activity {
                     }
                 } catch (Exception ignored) {}
                 pass[0]++;
-                if (pass[0] < 14) {
+                if (pass[0] < 30) {
                     handler.postDelayed(collectPass[0], 850);
                     return;
                 }
@@ -494,8 +495,19 @@ public class MainActivity extends Activity {
                         + " صورة من منشور Facebook داخل المجموعة.");
                     showImages(collected);
                 } else {
-                    // No post media in the browser DOM: retain the existing resolver.
-                    extractResolvedImages(link, generation);
+                    progress.setVisibility(View.GONE);
+                    JSONObject browserReport = new JSONObject();
+                    try {
+                        browserReport.put("input", link);
+                        browserReport.put("strategy", "facebook_group_visible_webview");
+                        browserReport.put("browser_passes", pass[0]);
+                        browserReport.put("browser_image_count", 0);
+                        browserReport.put("note", "No image was found inside a Facebook post article; page-level/group images were deliberately excluded.");
+                    } catch (Exception ignored) {}
+                    lastReport = browserReport.toString();
+                    copyReportButton.setText("نسخ تقرير التشخيص");
+                    copyReportButton.setVisibility(View.VISIBLE);
+                    status.setText("لم نعثر على صورة داخل المنشور نفسه. لم نعرض صورة المجموعة أو الملف الشخصي.");
                 }            });
         };
 
@@ -516,7 +528,7 @@ public class MainActivity extends Activity {
             completed[0] = true;
             cleanup.run();
             if (isCurrentSearch(generation)) extractResolvedImages(link, generation);
-        }, 26000);
+        }, 45000);
         webView.loadUrl(link);
     }
 
