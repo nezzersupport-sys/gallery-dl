@@ -437,7 +437,7 @@ public class MainActivity extends Activity {
         // used as a browser engine; no rendered-page DOM images are collected or clicked.
         String javascript = "(function(){"
             + "var html=document.documentElement?document.documentElement.outerHTML:'';"
-            + "var normalized=html.replace(/&amp;/g,'&').replace(/&#38;/g,'&');"
+            + "var normalized=html.replace(/&amp;/g,'&').replace(/&#38;/g,'&').split(String.fromCharCode(92)+'/').join('/');"
             + "var photoSet=/PhotoSetAttachment/.test(normalized)&&/original_content_id/.test(normalized);"
             + "var originalId=(normalized.match(/original_content_id.{0,40}?(\\d{8,})/)||[])[1]||'';"
             + "var prefix=originalId.length>=7?originalId.substring(0,7):'';"
@@ -449,13 +449,14 @@ public class MainActivity extends Activity {
             + "var id=m[1],dim=(x.search.match(/[?&]cstp=mx(\\d+)x(\\d+)/)||[]),score=dim.length?Number(dim[1])*Number(dim[2]):0;"
             + "if(!best[id]||score>best[id].score)best[id]={url:x.href,score:score};"
             + "}catch(e){}}"
+            + "var rawUrls=normalized.match(/https?:\\/\\/[^\"'\\s<>]+fbcdn\\.net\\/v\\/t39\\.30808-6\\/[^\"'\\s<>]+/g)||[];rawUrls.forEach(add);"
             + "if(photoSet){tags.forEach(function(tag){"
             + "if(!/data-preloader=[\\\"'][^\\\"']*GroupsCometLoggedOutPermalinkQueryRelayPreloader/i.test(tag))return;"
             + "var m=tag.match(/\\bhref=[\\\"']([^\\\"']+)[\\\"']/i);if(m)add(m[1]);"
             + "});}"
             + "var out=Object.keys(best).map(function(k){return best[k].url;});"
             + "return JSON.stringify({sourcePhotoUrls:out,photoSet:photoSet,originalContentId:originalId,"
-            + "sourceLength:html.length,sourceLinkTags:tags.length,title:document.title,url:location.href});})()";
+            + "sourceLength:html.length,sourceLinkTags:tags.length,sourceUrlCount:rawUrls.length,title:document.title,url:location.href});})()";
 
         collectPass[0] = () -> {
             if (completed[0] || !isCurrentSearch(generation)) return;
@@ -525,7 +526,7 @@ public class MainActivity extends Activity {
         WebSettings settings = webView.getSettings();
         settings.setJavaScriptEnabled(true);
         settings.setDomStorageEnabled(true);
-        settings.setLoadsImagesAutomatically(true);
+        settings.setLoadsImagesAutomatically(false);
         settings.setJavaScriptCanOpenWindowsAutomatically(true);
         settings.setUserAgentString("Mozilla/5.0 (Linux; Android 15; SM-G9910) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36");
         handler.postDelayed(() -> {
