@@ -547,12 +547,16 @@ public class MainActivity extends Activity {
                 // Process the complete timeline sequentially with the existing
                 // retriever. This avoids the overhead and instability of parallel
                 // MediaMetadataRetriever instances while keeping progressive results.
-                final long sampleIntervalMs = 500L;
+                final long sampleIntervalMs = 750L;
                 final long minimumFrameGapMs = 1500L;
+                runOnUiThread(() -> {
+                    progress.setVisibility(View.VISIBLE);
+                    status.setText("جارٍ استخراج اللقطات...");
+                    showVideoMedia(coverUrls, new ArrayList<>());
+                });
                 List<FrameCandidate> selectedCandidates = new ArrayList<>();
                 int sampledFrames = 0;
                 int rejectedSimilarFrames = 0;
-                int displayedCount = 0;
                 for (long positionMs = 0; positionMs < durationMs; positionMs += sampleIntervalMs) {
                     List<FrameCandidate> current = new ArrayList<>(1);
                     addVideoFrameCandidate(retriever, imageFolder, current, positionMs, 0);
@@ -582,16 +586,13 @@ public class MainActivity extends Activity {
                         frames.add(accepted.file);
                     }
 
-                    // Refresh the grid in small batches while the single scan continues.
-                    if (selectedCandidates.size() - displayedCount >= 6) {
-                        displayedCount = selectedCandidates.size();
-                        List<File> visibleFiles = new ArrayList<>(frames);
-                        runOnUiThread(() -> {
-                            status.setText("جارٍ استخراج اللقطات المختلفة... "
-                                + visibleFiles.size() + " لقطة");
-                            showVideoMedia(coverUrls, visibleFiles);
-                        });
-                    }
+                    // Add each accepted frame immediately; do not rebuild the
+                    // entire grid or reload cover images for every update.
+                    runOnUiThread(() -> {
+                        addVideoFrameThumbnail(candidate.file);
+                        status.setText("جارٍ استخراج اللقطات المختلفة... "
+                            + selectedCandidates.size() + " لقطة");
+                    });
                 }
 
                 // Always include a final sample at the end of the video.
@@ -627,7 +628,7 @@ public class MainActivity extends Activity {
                 videoDiagnostics.put("minimum_frame_time_gap_ms", minimumFrameGapMs);
                 videoDiagnostics.put("parallel_segments", 1);
                 videoDiagnostics.put("frame_selection_strategy",
-                    "sequential_full_timeline_distinct_frames_progressive_batches");
+                    "sequential_full_timeline_immediate_incremental_display");
                 videoDiagnostics.put("frames_sampled", sampledFrames);
                 videoDiagnostics.put("similar_or_near_frames_rejected", rejectedSimilarFrames);
                 videoDiagnostics.put("frames_selected", selectedCandidates.size());
@@ -781,6 +782,23 @@ public class MainActivity extends Activity {
         }
         // A lower threshold is stricter about declaring two frames duplicates.
         return difference / 64.0 < 4.0;
+    }
+
+    private void addVideoFrameThumbnail(File frame) {
+        ImageView image = new ImageView(this);
+        image.setBackgroundColor(Color.rgb(230, 233, 239));
+        image.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        GridLayout.LayoutParams params = new GridLayout.LayoutParams();
+        params.width = dp(104);
+        params.height = dp(116);
+        params.setMargins(dp(3), dp(3), dp(3), dp(3));
+        grid.addView(image, params);
+
+        BitmapFactory.Options options = new BitmapFactory.Options();
+        options.inSampleSize = 2;
+        Bitmap bitmap = BitmapFactory.decodeFile(frame.getAbsolutePath(), options);
+        if (bitmap != null) image.setImageBitmap(bitmap);
+        image.setOnClickListener(v -> sendLocalFrame(frame));
     }
 
     private void showVideoMedia(List<String> coverUrls, List<File> frames) {
