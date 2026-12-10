@@ -910,16 +910,16 @@ def extract(url, download_dir=None):
         is_instagram_url = False
         is_instagram_video_url = False
 
-    # Instagram photo posts need a webpage-media fallback: yt-dlp's
-    # Instagram extractor can correctly report "There is no video in this post"
-    # for image-only posts, while gallery-dl may hit a 401 media-info endpoint.
+    # Instagram photo posts: try the public post page, then its public embed page.
+    # The embed endpoint can expose media metadata even when the regular page is
+    # only a generic login shell. No private/session-only endpoints are used here.
     if is_instagram_url and input_path.startswith("/p/"):
         try:
             from urllib.parse import urlsplit, urlunsplit
             parts = urlsplit(url)
-            public_post_url = urlunsplit((
-                "https", "www.instagram.com", parts.path, "", ""
-            ))
+            shortcode = parts.path.strip("/").split("/")[-1]
+            public_post_url = "https://www.instagram.com/p/{}/".format(shortcode)
+            embed_url = "https://www.instagram.com/p/{}/embed/".format(shortcode)
             instagram_headers = {
                 "User-Agent": (
                     "Mozilla/5.0 (Linux; Android 15; SM-G9910) AppleWebKit/537.36 "
@@ -928,28 +928,42 @@ def extract(url, download_dir=None):
                 "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
                 "Accept-Language": "en-US,en;q=0.9,ar;q=0.7",
                 "Cache-Control": "no-cache",
+                "Referer": "https://www.instagram.com/",
             }
-            instagram_response = requests.get(
-                public_post_url, allow_redirects=True, timeout=18,
-                headers=instagram_headers,
-            )
-            diagnostics["instagram_page_http_status"] = instagram_response.status_code
-            diagnostics["instagram_page_content_type"] = instagram_response.headers.get("Content-Type", "")
-            diagnostics["instagram_page_final_url"] = instagram_response.url
-            if (instagram_response.status_code < 400
-                    and "html" in diagnostics["instagram_page_content_type"].lower()):
-                instagram_html = instagram_response.text[:1800000]
-                diagnostics["instagram_page_html_length"] = len(instagram_html)
-                diagnostics["instagram_page_title"] = _facebook_page_title(instagram_html)[:180]
-                instagram_images, instagram_page_stats = _instagram_post_image_urls(instagram_html)
-                diagnostics.update(instagram_page_stats)
-                diagnostics["instagram_page_image_count"] = len(instagram_images)
-                if instagram_images:
-                    diagnostics["extraction_method"] = "instagram_public_post_html_images"
-                    diagnostics["instagram_image_count"] = len(instagram_images)
-                    instagram_response.close()
-                    return _result(urls=instagram_images, diagnostics=diagnostics)
-            instagram_response.close()
+            for attempt_name, attempt_url in (
+                ("page", public_post_url),
+                ("embed", embed_url),
+            ):
+                instagram_response = requests.get(
+                    attempt_url, allow_redirects=True, timeout=18,
+                    headers=instagram_headers,
+                )
+                prefix = "instagram_{}_".format(attempt_name)
+                diagnostics[prefix + "http_status"] = instagram_response.status_code
+                diagnostics[prefix + "content_type"] = instagram_response.headers.get("Content-Type", "")
+                diagnostics[prefix + "final_url"] = instagram_response.url
+                if (instagram_response.status_code < 400
+                        and "html" in diagnostics[prefix + "content_type"].lower()):
+                    instagram_html = instagram_response.text[:1800000]
+                    diagnostics[prefix + "html_length"] = len(instagram_html)
+                    instagram_images, instagram_page_stats = _instagram_post_image_urls(instagram_html)
+                    diagnostics.update({
+                        prefix + key[len("instagram_html"):]: value
+                        for key, value in instagram_page_stats.items()
+                    })
+                    diagnostics[prefix + "image_count"] = len(instagram_images)
+                    if attempt_name == "page":
+                        diagnostics["instagram_page_title"] = _facebook_page_title(instagram_html)[:180]
+                        diagnostics["instagram_page_image_count"] = len(instagram_images)
+                    if instagram_images:
+                        diagnostics["extraction_method"] = (
+                            "instagram_public_post_html_images" if attempt_name == "page"
+                            else "instagram_public_embed_html_images"
+                        )
+                        diagnostics["instagram_image_count"] = len(instagram_images)
+                        instagram_response.close()
+                        return _result(urls=instagram_images, diagnostics=diagnostics)
+                instagram_response.close()
         except Exception as instagram_page_error:
             diagnostics["instagram_page_error"] = "{}: {}".format(
                 type(instagram_page_error).__name__, str(instagram_page_error)[:200]
