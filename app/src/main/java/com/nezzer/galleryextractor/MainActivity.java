@@ -45,7 +45,7 @@ import java.util.Collections;
 import java.util.Comparator;
 
 public class MainActivity extends Activity {
-    private final ExecutorService executor = Executors.newFixedThreadPool(4);
+    private volatile ExecutorService executor = Executors.newFixedThreadPool(4);
     private final List<Future<?>> activeTasks = Collections.synchronizedList(new ArrayList<>());
     private volatile long searchGeneration = 0;
     private WebView activeInstagramWebView;
@@ -53,10 +53,13 @@ public class MainActivity extends Activity {
 
     private synchronized long beginNewSearch() {
         searchGeneration++;
+        ExecutorService previousExecutor = executor;
+        executor = Executors.newFixedThreadPool(4);
         synchronized (activeTasks) {
             for (Future<?> task : activeTasks) task.cancel(true);
             activeTasks.clear();
         }
+        previousExecutor.shutdownNow();
         if (activeInstagramHandler != null) {
             activeInstagramHandler.removeCallbacksAndMessages(null);
             activeInstagramHandler = null;
