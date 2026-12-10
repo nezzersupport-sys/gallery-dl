@@ -182,7 +182,7 @@ def _facebook_page_structure_probe(page):
     url_pattern = re.compile(r'https?://[^"\'\s<>]*?fbcdn\.net[^"\'\s<>]*', re.I)
     url_matches = list(url_pattern.finditer(source))
     counts = {
-        "facebook_is_media_token_count": source.count("__isMedia"),
+                            r'"__isMedia"\s*:\s*"Photo"|'
         "facebook_photo_word_count": len(re.findall(r"Photo", source, re.I)),
         "facebook_escaped_is_media_count": source.count('\\\\"__isMedia\\\\"'),
         "facebook_html_entity_is_media_count": source.count("&quot;__isMedia&quot;"),
@@ -338,7 +338,7 @@ def _facebook_attached_story_image_urls(page):
 
     def collect_photos(value, images, photo_ids):
         if isinstance(value, dict):
-            if value.get("__isMedia") == "Photo":
+                            r'"__isMedia"\s*:\s*"Photo"|'
                 viewer = value.get("viewer_image") or {}
                 image = value.get("image") or {}
                 uri = viewer.get("uri") or image.get("uri")
@@ -416,7 +416,7 @@ def _facebook_album_photo_node_image_urls(page):
     source = unescape(page or "")
     source = source.replace("\\\\/", "/").replace("\\/", "/")
     photo_positions = [m.start() for m in re.finditer(
-        r'"__isMedia"\s*:\s*"Photo"', source
+                            r'"__isMedia"\s*:\s*"Photo"|'
     )]
     if not photo_positions:
         return [], {"facebook_album_photo_node_count": 0,
@@ -1003,14 +1003,15 @@ def extract(url, download_dir=None):
                         # original album Photo nodes, so retry that endpoint before
                         # running any image extraction against the preview.
                         import re as _fb_re
+                        from urllib.parse import urlparse as _urlparse
                         _group_post_match = _fb_re.search(
-                            r"/groups/(\\d+)/(?:permalink|posts)/(\\d+)",
+                            r"/groups/(\d+)/(?:permalink|posts)/(\d+)",
                             _urlparse(url).path,
                             _fb_re.I,
                         )
                         _photo_marker_pattern = _fb_re.compile(
-                            r'"__isMedia"\\s*:\\s*"Photo"|'
-                            r'"__typename"\\s*:\\s*"Photo"',
+                            r'"__isMedia"\s*:\s*"Photo"|'
+                            r'"__typename"\s*:\s*"Photo"',
                             _fb_re.I,
                         )
                         _initial_photo_markers = len(
@@ -2034,7 +2035,7 @@ def extract(url, download_dir=None):
                     diagnostics["facebook_image_dimension_filter"] = filter_stats
                     return _result(urls=fallback_images, diagnostics=diagnostics)
                 diagnostics["facebook_fallback_error"] = "No Facebook CDN image found in canonical post HTML"
-                diagnostics["facebook_photo_marker_count"] = facebook_page_html.count('"__isMedia":"Photo"')
+                            r'"__isMedia"\s*:\s*"Photo"|'
                 diagnostics["facebook_page_has_fbcdn"] = ("fbcdn.net" in facebook_page_html or "fbsbx.com" in facebook_page_html)
                 diagnostics.update(_facebook_page_structure_probe(facebook_page_html))
             except Exception as fallback_exc:
