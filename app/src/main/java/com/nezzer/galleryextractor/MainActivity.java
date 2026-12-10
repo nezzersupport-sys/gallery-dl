@@ -198,6 +198,17 @@ public class MainActivity extends Activity {
                 String reportText = report.toString(2);
                 runOnUiThread(() -> {
                     progress.setVisibility(View.GONE);
+                    String normalizedInput = link.toLowerCase(java.util.Locale.ROOT);
+                    boolean isPinterestLink = normalizedInput.contains("pinterest.")
+                        || normalizedInput.contains("pin.it");
+                    if (isPinterestLink && !videoUrls.isEmpty()) {
+                        lastReport = reportText;
+                        copyReportButton.setText("نسخ تقرير التشخيص");
+                        copyReportButton.setVisibility(View.VISIBLE);
+                        status.setText("تم العثور على فيديو Pinterest. جارٍ استخراج اللقطات الذكية...");
+                        processTikTokVideo(videoUrls, videoHeaders, downloadedVideoPath, urls);
+                        return;
+                    }
                     if (!downloadedVideoPath.isEmpty()) {
                         lastReport = reportText;
                         copyReportButton.setText("نسخ تقرير التشخيص");
