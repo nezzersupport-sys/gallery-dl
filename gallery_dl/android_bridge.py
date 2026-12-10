@@ -1357,9 +1357,13 @@ def extract(url, download_dir=None):
                                     output_file.write(init_response.content)
                                     total_bytes += len(init_response.content)
                                     init_response.close()
-                                for segment_index, segment_url in enumerate(segment_urls):
+                                # Fetch HLS segments concurrently, then write them
+                                # in playlist order so the resulting video stays valid.
+                                from concurrent.futures import ThreadPoolExecutor
+                                def _download_hls_segment(segment_item):
+                                    segment_index, segment_url = segment_item
                                     segment_response = requests.get(
-                                        segment_url, headers=hls_headers, timeout=35
+                                        segment_url, headers=hls_headers, timeout=20
                                     )
                                     segment_response.raise_for_status()
                                     segment_data = segment_response.content
@@ -1368,8 +1372,14 @@ def extract(url, download_dir=None):
                                         raise RuntimeError(
                                             "HLS segment {} was empty".format(segment_index)
                                         )
-                                    output_file.write(segment_data)
-                                    total_bytes += len(segment_data)
+                                    return segment_index, segment_data
+
+                                with ThreadPoolExecutor(max_workers=6) as segment_pool:
+                                    for segment_index, segment_data in segment_pool.map(
+                                        _download_hls_segment, enumerate(segment_urls)
+                                    ):
+                                        output_file.write(segment_data)
+                                        total_bytes += len(segment_data)
 
                             if total_bytes >= 1024:
                                 diagnostics["extraction_method"] = "pinterest_hls_segment_download"
