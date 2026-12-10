@@ -496,7 +496,7 @@ public class MainActivity extends Activity {
             params.width = dp(104); params.height = dp(116);
             params.setMargins(dp(3), dp(3), dp(3), dp(3));
             grid.addView(image, params);
-            image.setOnClickListener(v -> downloadAndSend(imageUrl));
+            image.setOnClickListener(v -> downloadAndPreview(imageUrl));
             submitSearchTask(generation, () -> {
                 Bitmap bitmap = loadBitmap(imageUrl, generation);
                 if (bitmap != null) runOnUiThread(() -> {
@@ -957,7 +957,7 @@ public class MainActivity extends Activity {
         options.inSampleSize = 2;
         Bitmap bitmap = BitmapFactory.decodeFile(frame.getAbsolutePath(), options);
         if (bitmap != null) image.setImageBitmap(bitmap);
-        image.setOnClickListener(v -> sendLocalFrame(frame));
+        image.setOnClickListener(v -> previewLocalFrame(frame));
     }
 
     private void showVideoMedia(List<String> coverUrls, List<File> frames) {
@@ -973,7 +973,7 @@ public class MainActivity extends Activity {
             params.height = dp(116);
             params.setMargins(dp(3), dp(3), dp(3), dp(3));
             grid.addView(image, params);
-            image.setOnClickListener(v -> downloadAndSend(imageUrl));
+            image.setOnClickListener(v -> downloadAndPreview(imageUrl));
             submitSearchTask(generation, () -> {
                 Bitmap bitmap = loadBitmap(imageUrl, generation);
                 if (bitmap != null) runOnUiThread(() -> {
@@ -993,7 +993,7 @@ public class MainActivity extends Activity {
             grid.addView(image, params);
             Bitmap bitmap = BitmapFactory.decodeFile(frame.getAbsolutePath());
             if (bitmap != null) image.setImageBitmap(bitmap);
-            image.setOnClickListener(v -> sendLocalFrame(frame));
+            image.setOnClickListener(v -> previewLocalFrame(frame));
         }
     }
 
@@ -1011,18 +1011,112 @@ public class MainActivity extends Activity {
             grid.addView(image, params);
             Bitmap bitmap = BitmapFactory.decodeFile(frame.getAbsolutePath());
             if (bitmap != null) image.setImageBitmap(bitmap);
-            image.setOnClickListener(v -> sendLocalFrame(frame));
+            image.setOnClickListener(v -> previewLocalFrame(frame));
         }
     }
 
-    private void sendLocalFrame(File frame) {
-        try {
-            Uri uri = FileProvider.getUriForFile(
-                this, getPackageName() + ".provider", frame);
-            sendToNezzer(uri);
-        } catch (Exception e) {
-            status.setText("تعذر تجهيز اللقطة: " + e.getMessage());
+    private void previewLocalFrame(File frame) {
+        if (frame == null || !frame.exists()) {
+            status.setText("الصورة غير متاحة.");
+            return;
         }
+        showImagePreview(frame);
+    }
+
+    private void showImagePreview(File imageFile) {
+        try {
+            Bitmap bitmap = BitmapFactory.decodeFile(imageFile.getAbsolutePath());
+            if (bitmap == null) throw new Exception("تعذر فتح ملف الصورة.");
+            LinearLayout content = new LinearLayout(this);
+            content.setOrientation(LinearLayout.VERTICAL);
+            content.setPadding(dp(8), dp(8), dp(8), dp(4));
+
+            ImageView preview = new ImageView(this);
+            preview.setImageBitmap(bitmap);
+            preview.setAdjustViewBounds(true);
+            preview.setScaleType(ImageView.ScaleType.FIT_CENTER);
+            int maxHeight = (int) (getResources().getDisplayMetrics().heightPixels * 0.68f);
+            content.addView(preview, new LinearLayout.LayoutParams(-1, maxHeight));
+
+            android.net.Uri uri = FileProvider.getUriForFile(
+                this, getPackageName() + ".provider", imageFile);
+            android.app.AlertDialog dialog = new android.app.AlertDialog.Builder(this)
+                .setTitle("معاينة الصورة")
+                .setView(content)
+                .setPositiveButton("مشاركة", (d, which) -> shareImage(uri))
+                .setNeutralButton("إرسال إلى Nezzer", (d, which) -> sendToNezzer(uri))
+                .setNegativeButton("إغلاق", null)
+                .create();
+            dialog.setOnDismissListener(d -> {
+                if (!bitmap.isRecycled()) bitmap.recycle();
+            });
+            dialog.show();
+        } catch (Exception e) {
+            status.setText("تعذر فتح الصورة: " + e.getMessage());
+        }
+    }
+
+    private void downloadAndPreview(String address) {
+        final long generation = searchGeneration;
+        status.setText("جارٍ تجهيز الصورة للمعاينة...");
+        submitSearchTask(generation, () -> {
+            HttpURLConnection connection = null;
+            File target = null;
+            try {
+                connection = (HttpURLConnection) new URL(address).openConnection();
+                activeConnections.add(connection);
+                requireCurrentSearch(generation);
+                connection.setConnectTimeout(15000);
+                connection.setReadTimeout(25000);
+                connection.setRequestProperty("User-Agent",
+                    "Mozilla/5.0 (Linux; Android 15) AppleWebKit/537.36 Chrome/125 Mobile Safari/537.36");
+                connection.connect();
+                requireCurrentSearch(generation);
+                File folder = new File(getCacheDir(), "images");
+                if (!folder.exists() && !folder.mkdirs()) {
+                    throw new Exception("تعذر إنشاء مجلد مؤقت");
+                }
+                String type = connection.getContentType();
+                String extension = type != null && type.toLowerCase(java.util.Locale.ROOT).contains("png")
+                    ? ".png" : ".jpg";
+                target = new File(folder, "nezzer-image-" + System.currentTimeMillis() + extension);
+                try (InputStream input = connection.getInputStream();
+                     FileOutputStream output = new FileOutputStream(target)) {
+                    byte[] buffer = new byte[16384];
+                    int count;
+                    while ((count = input.read(buffer)) != -1) {
+                        requireCurrentSearch(generation);
+                        output.write(buffer, 0, count);
+                    }
+                }
+                requireCurrentSearch(generation);
+                File readyImage = target;
+                runOnUiThread(() -> {
+                    if (isCurrentSearch(generation)) showImagePreview(readyImage);
+                });
+            } catch (Exception e) {
+                if (target != null) try { target.delete(); } catch (Exception ignored) {}
+                if (isCurrentSearch(generation)) runOnUiThread(() -> {
+                    if (isCurrentSearch(generation)) {
+                        status.setText("تعذر تجهيز الصورة: " + e.getMessage());
+                    }
+                });
+            } finally {
+                if (connection != null) {
+                    activeConnections.remove(connection);
+                    connection.disconnect();
+                }
+            }
+        });
+    }
+
+    private void shareImage(Uri uri) {
+        android.content.Intent intent = new android.content.Intent(android.content.Intent.ACTION_SEND);
+        intent.setType("image/*");
+        intent.putExtra(android.content.Intent.EXTRA_STREAM, uri);
+        intent.addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        startActivity(android.content.Intent.createChooser(intent, "مشاركة الصورة"));
+        status.setText("اختر التطبيق الذي تريد مشاركة الصورة معه.");
     }
 
     private Bitmap loadBitmap(String address, long generation) {
