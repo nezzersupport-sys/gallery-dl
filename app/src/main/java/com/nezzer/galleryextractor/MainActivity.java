@@ -435,28 +435,36 @@ public class MainActivity extends Activity {
         // used as a browser engine; no rendered-page DOM images are collected or clicked.
         // Analyze the loaded page source only. The WebView remains invisible and is
         // used as a browser engine; no rendered-page DOM images are collected or clicked.
+        // Analyze only the loaded HTML source. The browser stays invisible and does not
+        // collect rendered-page images, click controls, or load image resources.
         String javascript = "(function(){"
             + "var html=document.documentElement?document.documentElement.outerHTML:'';"
-            + "var normalized=html.replace(/&amp;/g,'&').replace(/&#38;/g,'&').split(String.fromCharCode(92)+'/').join('/');"
-            + "var photoSet=/PhotoSetAttachment/.test(normalized)&&/original_content_id/.test(normalized);"
-            + "var originalId=(normalized.match(/original_content_id.{0,40}?(\\d{8,})/)||[])[1]||'';"
-            + "var prefix=originalId.length>=7?originalId.substring(0,7):'';"
-            + "var tags=html.match(/<link\\b[^>]*>/gi)||[],best={};"
+            + "var source=html.replace(/&amp;/g,'&').replace(/&#38;/g,'&').split(String.fromCharCode(92)+'/').join('/');"
+            + "var photoSet=/PhotoSetAttachment/.test(source)&&/original_content_id/.test(source);"
+            + "var originalId=(source.match(/original_content_id.{0,40}?(\\d{8,})/)||[])[1]||'';"
+            + "var ownerId=(source.match(/original_content_owner_id.{0,40}?(\\d{5,})/)||[])[1]||'';"
+            + "var best={},marker='\\\"__isMedia\\\":\\\"Photo\\\"',at=0,photoNodes=0;"
             + "function add(raw){try{var u=raw.replace(/&amp;/g,'&').replace(/&#38;/g,'&');"
             + "var x=new URL(u,location.href),h=x.hostname.toLowerCase(),p=x.pathname;"
             + "if(!h.endsWith('fbcdn.net')||!/\\/v\\/t39\\.30808-6\\//.test(p))return;"
-            + "var m=p.match(/_(\\d{13,})_\\d+_n\\./);if(!m||!prefix||!m[1].startsWith(prefix))return;"
+            + "var m=p.match(/_(\\d{13,})_\\d+_n\\./);if(!m)return;"
             + "var id=m[1],dim=(x.search.match(/[?&]cstp=mx(\\d+)x(\\d+)/)||[]),score=dim.length?Number(dim[1])*Number(dim[2]):0;"
             + "if(!best[id]||score>best[id].score)best[id]={url:x.href,score:score};"
             + "}catch(e){}}"
-            + "var rawUrls=normalized.match(/https?:\\/\\/[^\"'\\s<>]+fbcdn\\.net\\/v\\/t39\\.30808-6\\/[^\"'\\s<>]+/g)||[];rawUrls.forEach(add);"
-            + "if(photoSet){tags.forEach(function(tag){"
-            + "if(!/data-preloader=[\\\"'][^\\\"']*GroupsCometLoggedOutPermalinkQueryRelayPreloader/i.test(tag))return;"
-            + "var m=tag.match(/\\bhref=[\\\"']([^\\\"']+)[\\\"']/i);if(m)add(m[1]);"
-            + "});}"
+            + "if(photoSet&&ownerId){while((at=source.indexOf(marker,at))>=0){"
+            + "var nodeStart=source.lastIndexOf('\\\"__typename\\\":\\\"Photo\\\"',at);"
+            + "var ownerToken='\\\"owner\\\":{\\\"__typename\\\":\\\"User\\\",\\\"id\\\":\\\"'+ownerId+'\\\"}';"
+            + "var ownerAt=source.indexOf(ownerToken,at);"
+            + "if(nodeStart>=0&&ownerAt>at&&ownerAt-at<1200){"
+            + "var segment=source.slice(nodeStart,ownerAt+ownerToken.length);"
+            + "var viewer=segment.match(/\\\"viewer_image\\\":{\\\"height\\\":\\d+,\\\"width\\\":\\d+,\\\"uri\\\":\\\"([^\\\"]+)\\\"/);"
+            + "var image=segment.match(/\\\"image\\\":{\\\"uri\\\":\\\"([^\\\"]+)\\\"/);"
+            + "if(viewer)add(viewer[1]);else if(image)add(image[1]);photoNodes++;}"
+            + "at+=marker.length;}}"
             + "var out=Object.keys(best).map(function(k){return best[k].url;});"
             + "return JSON.stringify({sourcePhotoUrls:out,photoSet:photoSet,originalContentId:originalId,"
-            + "sourceLength:html.length,sourceLinkTags:tags.length,sourceUrlCount:rawUrls.length,title:document.title,url:location.href});})()";
+            + "originalContentOwnerId:ownerId,photoNodeCount:photoNodes,sourceLength:html.length,"
+            + "title:document.title,url:location.href});})()";
 
         collectPass[0] = () -> {
             if (completed[0] || !isCurrentSearch(generation)) return;
