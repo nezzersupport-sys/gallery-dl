@@ -63,10 +63,23 @@ def _facebook_page_image_urls(page):
     parser.feed(page or "")
     # Facebook frequently embeds CDN image URLs in escaped Relay/Comet JSON
     # rather than in HTML image tags.
-    raw = re.sub(r"\\+/", "/", page or "").replace("\\u0026", "&").replace("&amp;", "&")
-    for match in re.findall(r'https?://[^"\s<>]+', raw):
-        if "fbcdn.net" in match or "fbsbx.com" in match:
-            parser.add(match.rstrip("),;"))
+    # Comet/Relay payloads may encode CDN URLs as JSON unicode escapes or
+    # percent-encoded strings. Decode those representations before scanning;
+    # otherwise only the visible <img> rendition may be found while media URLs
+    # hidden in the embedded shared-post payload are missed.
+    raw = unescape(page or "")
+    raw = re.sub(
+        r"\\u00([0-9a-fA-F]{2})",
+        lambda match: chr(int(match.group(1), 16)),
+        raw,
+    )
+    raw = re.sub(r"\\+/", "/", raw).replace("&amp;", "&")
+    from urllib.parse import unquote
+    scan_sources = (raw, unquote(raw))
+    for source in scan_sources:
+        for match in re.findall(r'https?://[^"\s<>]+', source):
+            if "fbcdn.net" in match or "fbsbx.com" in match:
+                parser.add(match.rstrip("),;"))
     result = []
     for value in parser.images:
         parsed = urlparse(value)
