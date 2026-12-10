@@ -149,11 +149,16 @@ class FacebookExtractor(Extractor):
         return photo
 
     def parse_post_page(self, post_page):
-        first_photo_url = text.extr(
-            text.extr(
-                post_page, '"__isMedia":"Photo"', '"target_group"'
-            ), '"url":"', ','
-        )
+        # A post shared into a Facebook group can place the group's
+        # target_group metadata before the embedded original page's Photo
+        # node. Do not stop searching at target_group: doing so truncates
+        # the shared story before its actual CDN image URL.
+        photo_marker = post_page.find('"__isMedia":"Photo"')
+        first_photo_url = ""
+        if photo_marker >= 0:
+            photo_data = post_page[photo_marker:]
+            first_photo_url = text.extr(photo_data, '"url":"', '"')
+            first_photo_url = self.decode_all(first_photo_url)
 
         if post_page.count('"__isMedia":"Photo"') > 2:
             post = {
