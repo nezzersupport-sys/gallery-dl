@@ -9,6 +9,7 @@ import android.media.MediaMetadataRetriever;
 import android.net.Uri;
 import android.os.Bundle;
 import android.view.View;
+import android.view.ViewGroup;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
@@ -259,8 +260,10 @@ public class MainActivity extends Activity {
         final WebView webView = new WebView(this);
         final boolean[] completed = { false };
         final Handler handler = new Handler(Looper.getMainLooper());
-        webView.setVisibility(View.GONE);
+        webView.setVisibility(View.INVISIBLE);
         webView.setAlpha(0f);
+        ViewGroup decor = (ViewGroup) getWindow().getDecorView();
+        decor.addView(webView, new ViewGroup.LayoutParams(1, 1));
         webView.setWebViewClient(new WebViewClient() {
             @Override public void onPageFinished(WebView view, String loadedUrl) {
                 handler.postDelayed(() -> {
@@ -271,15 +274,12 @@ public class MainActivity extends Activity {
                         + "var x=new URL(u),h=x.hostname.toLowerCase(),p=x.pathname.toLowerCase();"
                         + "if(!(h.endsWith('cdninstagram.com')||h.endsWith('fbcdn.net')))return;"
                         + "if(p.indexOf('rsrc.php')>=0||p.indexOf('/profile_pic')>=0)return;"
-                        + "if(!(/\\\\.(jpe?g|png|webp|avif)(?:$)/i.test(p)||p.indexOf('/t51.')>=0||p.indexOf('/t39.')>=0))return;"
+                        + "if(!(p.indexOf('/t51.')>=0||p.indexOf('/t39.')>=0||/\\.(jpg|jpeg|png|webp|avif)$/i.test(p)))return;"
                         + "if(!seen[u]){seen[u]=1;out.push(u);}}catch(e){}}"
                         + "document.querySelectorAll('meta[property=\\\"og:image\\\"],meta[name=\\\"twitter:image\\\"]').forEach(function(e){add(e.content)});"
                         + "document.querySelectorAll('img').forEach(function(e){"
-                        + "if(e.naturalWidth>=200&&e.naturalHeight>=200){add(e.currentSrc||e.src);}"
-                        + "var ss=e.getAttribute('srcset')||'';ss.split(',').forEach(function(v){add(v.trim().split(/\\\\s+/)[0])});});"
-                        + "document.querySelectorAll('script').forEach(function(e){var t=e.textContent||'';"
-                        + "var re=/(?:display_url|image_url|thumbnail_src)\\\\\\\"?\\\\s*:\\\\s*\\\\\\\"(https?:[^\\\\\\\"]+)/g,m;"
-                        + "while((m=re.exec(t))!==null)add(m[1].replace(/\\\\\\\\u0026/g,'&').replace(/\\\\\\\\\\\\//g,'/'));});"
+                        + "if(e.naturalWidth>=200&&e.naturalHeight>=200)add(e.currentSrc||e.src);"
+                        + "var ss=e.getAttribute('srcset')||'';ss.split(',').forEach(function(v){add(v.trim().split(' ')[0])});});"
                         + "return JSON.stringify(out);})()";
                     view.evaluateJavascript(javascript, value -> {
                         if (completed[0]) return;
@@ -296,6 +296,7 @@ public class MainActivity extends Activity {
                         completed[0] = true;
                         handler.removeCallbacksAndMessages(null);
                         webView.stopLoading();
+                        if (webView.getParent() instanceof ViewGroup) ((ViewGroup) webView.getParent()).removeView(webView);
                         webView.destroy();
                         if (!images.isEmpty()) {
                             lastReport = previousReport;
@@ -323,6 +324,7 @@ public class MainActivity extends Activity {
             if (completed[0]) return;
             completed[0] = true;
             webView.stopLoading();
+            if (webView.getParent() instanceof ViewGroup) ((ViewGroup) webView.getParent()).removeView(webView);
             webView.destroy();
             lastReport = previousReport;
             copyReportButton.setText("نسخ تقرير التشخيص");
