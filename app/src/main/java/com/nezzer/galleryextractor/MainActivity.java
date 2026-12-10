@@ -406,10 +406,16 @@ public class MainActivity extends Activity {
         final boolean[] completed = { false };
         final Handler handler = new Handler(Looper.getMainLooper());
         activeFacebookHandler = handler;
+        // Keep the browser completely invisible, but give it a real viewport.
+        // A 1x1 WebView can trigger tiny-viewport layouts and prevent lazy content
+        // (including the attached post photos) from being rendered by Facebook.
         webView.setVisibility(View.INVISIBLE);
         webView.setAlpha(0f);
         ViewGroup decor = (ViewGroup) getWindow().getDecorView();
-        decor.addView(webView, new ViewGroup.LayoutParams(1, 1));
+        decor.addView(webView, new ViewGroup.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.MATCH_PARENT
+        ));
 
         final List<String> collected = new ArrayList<>();
         final int[] pass = { 0 };
@@ -643,8 +649,12 @@ public class MainActivity extends Activity {
         WebSettings settings = webView.getSettings();
         settings.setJavaScriptEnabled(true);
         settings.setDomStorageEnabled(true);
-        settings.setLoadsImagesAutomatically(false);
+        // Let Facebook load the same image resources its responsive page expects.
+        settings.setLoadsImagesAutomatically(true);
         settings.setJavaScriptCanOpenWindowsAutomatically(true);
+        settings.setSupportMultipleWindows(false);
+        settings.setUseWideViewPort(true);
+        settings.setLoadWithOverviewMode(true);
         settings.setUserAgentString("Mozilla/5.0 (Linux; Android 15; SM-G9910) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36");
         handler.postDelayed(() -> {
             if (completed[0] || !isCurrentSearch(generation)) return;
