@@ -815,7 +815,7 @@ def extract(url, download_dir=None):
         is_instagram_url = False
         is_instagram_video_url = False
 
-    if is_tiktok_url or is_youtube_url or is_instagram_video_url:
+    if is_tiktok_url or is_youtube_url or is_instagram_url:
         try:
             import yt_dlp
             import os
@@ -872,6 +872,42 @@ def extract(url, download_dir=None):
             if not info and last_ytdlp_error:
                 raise last_ytdlp_error
             if info:
+                # Instagram /p/ posts and carousels: try yt-dlp's public
+                # webpage extractor before gallery-dl's API-based route.
+                # Return every image entry when the extractor exposes them.
+                if is_instagram_url and not is_instagram_video_url:
+                    instagram_images = []
+                    instagram_entries = info.get("entries") or [info]
+                    for entry in instagram_entries:
+                        if not isinstance(entry, dict):
+                            continue
+                        candidates = []
+                        entry_url = entry.get("url")
+                        entry_ext = (entry.get("ext") or "").lower()
+                        if entry_url and entry_ext in ("jpg", "jpeg", "png", "webp", "avif"):
+                            candidates.append(entry_url)
+                        for thumbnail in sorted(
+                                entry.get("thumbnails") or [],
+                                key=lambda item: (item.get("preference") or 0,
+                                                  item.get("width") or 0),
+                                reverse=True):
+                            thumb_url = thumbnail.get("url")
+                            if thumb_url and thumb_url not in candidates:
+                                candidates.append(thumb_url)
+                        main_thumbnail = entry.get("thumbnail")
+                        if main_thumbnail and main_thumbnail not in candidates:
+                            candidates.insert(0, main_thumbnail)
+                        for candidate in candidates:
+                            if candidate.startswith(("https://", "http://")) and candidate not in instagram_images:
+                                instagram_images.append(candidate)
+                    if instagram_images:
+                        diagnostics["extraction_method"] = "yt_dlp_instagram_post_images"
+                        diagnostics["instagram_image_count"] = len(instagram_images)
+                        diagnostics["instagram_entry_count"] = len(instagram_entries)
+                        diagnostics["yt_dlp_extractor"] = info.get("extractor_key", "")
+                        diagnostics["yt_dlp_post_id"] = info.get("id", "")
+                        return _result(urls=instagram_images, diagnostics=diagnostics)
+
                 cover_urls = []
                 if is_youtube_url or is_instagram_video_url:
                     # Keep the platform's original thumbnail/cover ahead of extracted frames.
