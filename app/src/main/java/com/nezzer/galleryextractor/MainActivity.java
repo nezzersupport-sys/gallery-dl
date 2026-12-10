@@ -498,7 +498,7 @@ public class MainActivity extends Activity {
             grid.addView(image, params);
             image.setOnClickListener(v -> downloadAndSend(imageUrl));
             submitSearchTask(generation, () -> {
-                Bitmap bitmap = loadBitmap(imageUrl);
+                Bitmap bitmap = loadBitmap(imageUrl, generation);
                 if (bitmap != null) runOnUiThread(() -> {
                     if (isCurrentSearch(generation) && image.getParent() == grid) image.setImageBitmap(bitmap);
                     else if (!bitmap.isRecycled()) bitmap.recycle();
@@ -1025,16 +1025,27 @@ public class MainActivity extends Activity {
         }
     }
 
-    private Bitmap loadBitmap(String address) {
+    private Bitmap loadBitmap(String address, long generation) {
         HttpURLConnection connection = null;
         try {
             connection = (HttpURLConnection) new URL(address).openConnection();
+            activeConnections.add(connection);
+            requireCurrentSearch(generation);
             connection.setConnectTimeout(12000); connection.setReadTimeout(18000);
             connection.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 15) AppleWebKit/537.36 Chrome/125 Mobile Safari/537.36");
             connection.connect();
-            try (InputStream input = connection.getInputStream()) { return BitmapFactory.decodeStream(input); }
+            requireCurrentSearch(generation);
+            try (InputStream input = connection.getInputStream()) {
+                requireCurrentSearch(generation);
+                return BitmapFactory.decodeStream(input);
+            }
         } catch (Exception ignored) { return null; }
-        finally { if (connection != null) connection.disconnect(); }
+        finally {
+            if (connection != null) {
+                activeConnections.remove(connection);
+                connection.disconnect();
+            }
+        }
     }
 
     private void downloadAndSend(String address) {
@@ -1044,6 +1055,8 @@ public class MainActivity extends Activity {
             HttpURLConnection connection = null;
             try {
                 connection = (HttpURLConnection) new URL(address).openConnection();
+                activeConnections.add(connection);
+                requireCurrentSearch(generation);
                 connection.setConnectTimeout(15000); connection.setReadTimeout(25000);
                 connection.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 15) AppleWebKit/537.36 Chrome/125 Mobile Safari/537.36");
                 connection.connect();
@@ -1067,7 +1080,12 @@ public class MainActivity extends Activity {
                 if (isCurrentSearch(generation)) runOnUiThread(() -> {
                     if (isCurrentSearch(generation)) status.setText("تعذر تنزيل الصورة: " + e.getMessage());
                 });
-            } finally { if (connection != null) connection.disconnect(); }
+            } finally {
+                if (connection != null) {
+                    activeConnections.remove(connection);
+                    connection.disconnect();
+                }
+            }
         });
     }
 
