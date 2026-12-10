@@ -386,8 +386,7 @@ public class MainActivity extends Activity {
     }
 
     private boolean isFacebookGroupPostLink(String value) {
-        try {
-            Uri uri = Uri.parse(value);
+        try {            Uri uri = Uri.parse(value);
             String host = uri.getHost() == null ? "" : uri.getHost().toLowerCase(java.util.Locale.US);
             String path = uri.getPath() == null ? "" : uri.getPath().toLowerCase(java.util.Locale.US);
             boolean facebook = host.equals("facebook.com") || host.endsWith(".facebook.com");
@@ -533,6 +532,29 @@ public class MainActivity extends Activity {
         };
 
         webView.setWebViewClient(new WebViewClient() {
+            // Facebook may redirect a public share URL to its native-app deep link.
+            // Never hand fb:// (or any non-web scheme) to Android from this hidden
+            // browser; cancel that navigation and retain the current web document.
+            private boolean isWebUrl(String url) {
+                return url != null && (url.regionMatches(true, 0, "https://", 0, 8)
+                    || url.regionMatches(true, 0, "http://", 0, 7));
+            }
+            @Override public boolean shouldOverrideUrlLoading(WebView view, String url) {
+                if (!isWebUrl(url)) {
+                    loadError[0] = "Blocked non-web navigation: " + url;
+                    return true;
+                }
+                return false;
+            }
+            @Override public boolean shouldOverrideUrlLoading(WebView view, android.webkit.WebResourceRequest request) {
+                String url = request == null || request.getUrl() == null
+                    ? "" : request.getUrl().toString();
+                if (!isWebUrl(url)) {
+                    loadError[0] = "Blocked non-web navigation: " + url;
+                    return true;
+                }
+                return false;
+            }
             private boolean tryFallback(WebView view) {
                 while (fallbackIndex[0] < fallbackUrls.length) {
                     String next = fallbackUrls[fallbackIndex[0]++];
@@ -582,8 +604,7 @@ public class MainActivity extends Activity {
                 report.put("login_requested", false);
                 report.put("webview_visible", false);
                 report.put("browser_passes", pass[0]);
-                report.put("browser_image_count", collected.size());
-                report.put("page_title", pageTitle[0]);
+                report.put("browser_image_count", collected.size());                report.put("page_title", pageTitle[0]);
                 report.put("final_url", finalPageUrl[0]);
                 report.put("webview_load_error", loadError[0]);
                 report.put("fallback_hosts_tried", fallbackIndex[0]);
