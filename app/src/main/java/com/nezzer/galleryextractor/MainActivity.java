@@ -546,23 +546,55 @@ public class MainActivity extends Activity {
                 if (!imageFolder.exists() && !imageFolder.mkdirs()) {
                     throw new Exception("تعذر إنشاء مجلد الصور المؤقت.");
                 }
-                // Process the complete timeline sequentially with the existing
-                // retriever. This avoids the overhead and instability of parallel
-                // MediaMetadataRetriever instances while keeping progressive results.
-                // Decode fewer timestamps, compare in memory, and write only
-                // frames that survive duplicate filtering. Render the grid once.
+                // Videos longer than one minute are split into independent timeline
+                // ranges. Each worker owns its MediaMetadataRetriever; results are
+                // merged chronologically and deduplicated before the UI is updated.
                 final long sampleIntervalMs = 1000L;
                 final long minimumFrameGapMs = 1500L;
-                List<FrameCandidate> selectedCandidates = new ArrayList<>();
+                final int segmentCount = durationMs > 60000L
+                    ? (int) Math.min(4L, Math.max(2L, (durationMs + 29999L) / 30000L))
+                    : 1;
+                retriever.release();
+
+                java.util.concurrent.ExecutorService segmentExecutor =
+                    Executors.newFixedThreadPool(segmentCount);
+                List<java.util.concurrent.Future<List<FrameCandidate>>> segmentTasks =
+                    new ArrayList<>();
+                List<FrameCandidate> allCandidates = new ArrayList<>();
                 int sampledFrames = 0;
                 int rejectedSimilarFrames = 0;
-                for (long positionMs = 0; positionMs < durationMs; positionMs += sampleIntervalMs) {
-                    List<FrameCandidate> current = new ArrayList<>(1);
-                    addVideoFrameCandidate(retriever, imageFolder, current, positionMs, 0);
-                    if (current.isEmpty()) continue;
-                    FrameCandidate candidate = current.get(0);
-                    sampledFrames++;
+                try {
+                    for (int segmentId = 0; segmentId < segmentCount; segmentId++) {
+                        final int taskSegmentId = segmentId;
+                        final long segmentStartMs = durationMs * segmentId / segmentCount;
+                        final long segmentEndMs = durationMs * (segmentId + 1) / segmentCount;
+                        segmentTasks.add(segmentExecutor.submit(() ->
+                            extractVideoSegment(videoFile, imageFolder, segmentStartMs,
+                                segmentEndMs, durationMs, sampleIntervalMs, taskSegmentId)));
+                    }
+                    for (java.util.concurrent.Future<List<FrameCandidate>> task : segmentTasks) {
+                        List<FrameCandidate> segmentCandidates = task.get();
+                        allCandidates.addAll(segmentCandidates);
+                        sampledFrames += segmentCandidates.size();
+                    }
+                } catch (Exception segmentError) {
+                    for (java.util.concurrent.Future<List<FrameCandidate>> task : segmentTasks) {
+                        task.cancel(true);
+                    }
+                    for (FrameCandidate candidate : allCandidates) {
+                        if (candidate.file != null) candidate.file.delete();
+                    }
+                    Throwable cause = segmentError.getCause();
+                    throw new Exception("تعذرت معالجة أحد أجزاء الفيديو بالتوازي: "
+                        + (cause != null && cause.getMessage() != null
+                            ? cause.getMessage() : segmentError.getMessage()), segmentError);
+                } finally {
+                    segmentExecutor.shutdownNow();
+                }
 
+                Collections.sort(allCandidates, Comparator.comparingLong(c -> c.timeMs));
+                List<FrameCandidate> selectedCandidates = new ArrayList<>();
+                for (FrameCandidate candidate : allCandidates) {
                     boolean reject = false;
                     for (FrameCandidate accepted : selectedCandidates) {
                         if (candidate.timeMs - accepted.timeMs < minimumFrameGapMs
@@ -572,48 +604,20 @@ public class MainActivity extends Activity {
                         }
                     }
                     if (reject) {
-                        if (candidate.bitmap != null) candidate.bitmap.recycle();
+                        if (candidate.file != null) candidate.file.delete();
                         rejectedSimilarFrames++;
-                        continue;
-                    }
-
-                    saveVideoFrameCandidate(candidate, imageFolder, 85);
-                    selectedCandidates.add(candidate);
-                    frames.add(candidate.file);
-                }
-
-                // Include the exact final frame when it is not already sampled.
-                if (durationMs > 0 && (durationMs - 1) % sampleIntervalMs != 0) {
-                    List<FrameCandidate> current = new ArrayList<>(1);
-                    addVideoFrameCandidate(retriever, imageFolder, current,
-                        durationMs - 1, 0);
-                    if (!current.isEmpty()) {
-                        FrameCandidate candidate = current.get(0);
-                        sampledFrames++;
-                        boolean reject = false;
-                        for (FrameCandidate accepted : selectedCandidates) {
-                            if (candidate.timeMs - accepted.timeMs < minimumFrameGapMs
-                                    || isSimilarFrame(accepted.signature, candidate.signature)) {
-                                reject = true;
-                                break;
-                            }
-                        }
-                        if (reject) {
-                            if (candidate.bitmap != null) candidate.bitmap.recycle();
-                            rejectedSimilarFrames++;
-                        } else {
-                            saveVideoFrameCandidate(candidate, imageFolder, 85);
-                            selectedCandidates.add(candidate);
-                            frames.add(candidate.file);
-                        }
+                    } else {
+                        selectedCandidates.add(candidate);
+                        frames.add(candidate.file);
                     }
                 }
 
                 videoDiagnostics.put("frame_sample_interval_ms", sampleIntervalMs);
                 videoDiagnostics.put("minimum_frame_time_gap_ms", minimumFrameGapMs);
-                videoDiagnostics.put("parallel_segments", 1);
+                videoDiagnostics.put("parallel_segments", segmentCount);
+                videoDiagnostics.put("parallel_processing", durationMs > 60000L);
                 videoDiagnostics.put("frame_selection_strategy",
-                    "single_pass_in_memory_dedup_then_one_shot_display");
+                    "parallel_segment_extraction_then_global_dedup_then_one_shot_display");
                 videoDiagnostics.put("frames_sampled", sampledFrames);
                 videoDiagnostics.put("similar_or_near_frames_rejected", rejectedSimilarFrames);
                 videoDiagnostics.put("frames_selected", selectedCandidates.size());
@@ -668,6 +672,51 @@ public class MainActivity extends Activity {
                 }
             }
         });
+    }
+
+    private List<FrameCandidate> extractVideoSegment(File videoFile, File imageFolder,
+            long segmentStartMs, long segmentEndMs, long durationMs,
+            long sampleIntervalMs, int segmentId) throws Exception {
+        MediaMetadataRetriever segmentRetriever = new MediaMetadataRetriever();
+        List<FrameCandidate> candidates = new ArrayList<>();
+        try {
+            segmentRetriever.setDataSource(videoFile.getAbsolutePath());
+            long positionMs = ((segmentStartMs + sampleIntervalMs - 1) / sampleIntervalMs)
+                * sampleIntervalMs;
+            while (positionMs < segmentEndMs) {
+                List<FrameCandidate> current = new ArrayList<>(1);
+                addVideoFrameCandidate(segmentRetriever, imageFolder, current,
+                    positionMs, segmentId);
+                if (!current.isEmpty()) {
+                    FrameCandidate candidate = current.get(0);
+                    saveVideoFrameCandidate(candidate, imageFolder, 85);
+                    candidates.add(candidate);
+                }
+                positionMs += sampleIntervalMs;
+            }
+
+            // Sample the exact end of the complete video once, if it falls
+            // between regular one-second timestamps.
+            if (segmentId == 0 && segmentEndMs == durationMs
+                    && durationMs > 0 && (durationMs - 1) % sampleIntervalMs != 0) {
+                List<FrameCandidate> finalFrame = new ArrayList<>(1);
+                addVideoFrameCandidate(segmentRetriever, imageFolder, finalFrame,
+                    durationMs - 1, segmentId);
+                if (!finalFrame.isEmpty()) {
+                    FrameCandidate candidate = finalFrame.get(0);
+                    saveVideoFrameCandidate(candidate, imageFolder, 85);
+                    candidates.add(candidate);
+                }
+            }
+            return candidates;
+        } catch (Exception e) {
+            for (FrameCandidate candidate : candidates) {
+                if (candidate.file != null) candidate.file.delete();
+            }
+            throw e;
+        } finally {
+            try { segmentRetriever.release(); } catch (Exception ignored) {}
+        }
     }
 
     private void addVideoFrameCandidate(MediaMetadataRetriever retriever,
