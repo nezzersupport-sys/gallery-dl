@@ -257,16 +257,16 @@ def _facebook_attached_story_image_urls(page):
             if in_string:
                 if escaped:
                     escaped = False
-                elif char == "\\\\":
+                elif char == "\\":
                     escaped = True
-                elif char == '"':
+                elif char == "\\":
                     in_string = False
                 continue
             if char == '"':
                 in_string = True
-            elif char == "{":
+                elif char == "\\":
                 depth += 1
-            elif char == "}":
+                elif char == "\\":
                 depth -= 1
                 if depth == 0:
                     return index + 1
