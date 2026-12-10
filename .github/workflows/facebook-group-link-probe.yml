@@ -126,3 +126,5 @@ jobs:
           retention-days: 7
 
 # Probe request is supplied through probe-request.txt on the research branch.
+
+# trigger the requested browser inspection
