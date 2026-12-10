@@ -697,8 +697,7 @@ public class MainActivity extends Activity {
 
             // Sample the exact end of the complete video once, if it falls
             // between regular one-second timestamps.
-            if (segmentId == 0 && segmentEndMs == durationMs
-                    && durationMs > 0 && (durationMs - 1) % sampleIntervalMs != 0) {
+            if (segmentEndMs == durationMs && durationMs > 0 && (durationMs - 1) % sampleIntervalMs != 0) {
                 List<FrameCandidate> finalFrame = new ArrayList<>(1);
                 addVideoFrameCandidate(segmentRetriever, imageFolder, finalFrame,
                     durationMs - 1, segmentId);
