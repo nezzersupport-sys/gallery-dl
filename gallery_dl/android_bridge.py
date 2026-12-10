@@ -1267,6 +1267,10 @@ def extract(url, download_dir=None):
                 diagnostics["extraction_method"] = "pinterest_pinimg_image_urls"
                 return _result(urls=pinterest_images, code=code, diagnostics=diagnostics)
             diagnostics["pinterest_rejected_output_count"] = len(found)
+            return _result(
+                error="لم يُرجع Pinterest رابط صورة صالحاً من نطاق pinimg.com.",
+                code=code, diagnostics=diagnostics,
+            )
 
         if not found:
             message = stderr.getvalue().strip() or (
