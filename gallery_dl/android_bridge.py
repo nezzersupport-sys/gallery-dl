@@ -1335,6 +1335,10 @@ def extract(url, download_dir=None):
                                 type(hls_error).__name__, str(hls_error)[:180]
                             )
                     diagnostics["pinterest_hls_error"] = last_hls_error or "HLS download failed"
+                except Exception as hls_setup_error:
+                    diagnostics["pinterest_hls_error"] = "{}: {}".format(
+                        type(hls_setup_error).__name__, str(hls_setup_error)[:180]
+                    )
 
             diagnostics["stdout_sample"] = [
                 (line.strip()[:220] if not line.strip().startswith(("http://", "https://"))
