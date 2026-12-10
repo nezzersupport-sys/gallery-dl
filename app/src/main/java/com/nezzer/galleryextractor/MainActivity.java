@@ -275,7 +275,7 @@ public class MainActivity extends Activity {
                         + "if(!(h.endsWith('cdninstagram.com')||h.endsWith('fbcdn.net')))return;"
                         + "if(p.indexOf('rsrc.php')>=0||p.indexOf('/profile_pic')>=0)return;"
                         + "if(!(p.indexOf('/t51.')>=0||p.indexOf('/t39.')>=0||/\\\\.(jpg|jpeg|png|webp|avif)$/i.test(p)))return;"
-                        + "if(!seen[u]){seen[u]=1;out.push(u);}}catch(e){}}"
+                        + "var key=x.origin+x.pathname;if(!seen[key]){seen[key]=1;out.push(u);}}catch(e){}}"
                         + "var root=document.querySelector('article')||document;"
                         + "root.querySelectorAll('img').forEach(function(e){"
                         + "if(e.naturalWidth>=180&&e.naturalHeight>=180)add(e.currentSrc||e.src);"
