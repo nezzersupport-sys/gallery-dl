@@ -1,0 +1,58 @@
+name: Facebook Group Link Probe
+
+on:
+  workflow_dispatch:
+    inputs:
+      url:
+        description: Public Facebook share or group-post URL
+        required: true
+        type: string
+      max_pages:
+        description: Maximum pages to inspect (1-12)
+        required: false
+        default: "8"
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout research branch
+        uses: actions/checkout@v4
+        with:
+          ref: research/facebook-group-page-photo-extraction
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Inspect Facebook URL
+        shell: bash
+        env:
+          FACEBOOK_URL: ${{ inputs.url }}
+          MAX_PAGES: ${{ inputs.max_pages }}
+        run: |
+          set +e
+          python tools/facebook_group_probe.py "$FACEBOOK_URL" --max-pages "$MAX_PAGES" --save-html probe-html > facebook-probe-report.json
+          result=$?
+          set -e
+          if [ "$result" -ne 0 ] && [ "$result" -ne 2 ]; then
+            echo "Probe failed with exit code $result"
+            exit "$result"
+          fi
+          python -m json.tool facebook-probe-report.json
+
+      - name: Upload diagnostics
+        uses: actions/upload-artifact@v4
+        with:
+          name: facebook-group-probe-report
+          path: |
+            facebook-probe-report.json
+            probe-html/
+          if-no-files-found: error
+          retention-days: 7
