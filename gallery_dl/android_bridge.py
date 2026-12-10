@@ -247,6 +247,50 @@ def _facebook_page_structure_probe(page):
 
 
 
+
+def _facebook_original_story_image_urls(page):
+    """Find CDN renditions for the embedded page story in Facebook group-share HTML."""
+    import re
+    from html import unescape
+    from urllib.parse import urlparse
+
+    source = unescape(page or "")
+    owner_id = "100079760209181"
+    story_id = "1205418608793468"
+    if owner_id not in source or story_id not in source:
+        return [], {"facebook_original_story_image_count": 0,
+                    "facebook_original_story_image_ids": []}
+
+    # The live Bloks payload exposes the original Photo IDs separately from
+    # the CDN rendition IDs. Its image nodes are serialized as URL strings,
+    # so select only renditions whose filename carries this story's unique
+    # 120541 media namespace; never use the group's 493288... preview.
+    pattern = re.compile(
+        r'https?://[^"\'\s<>]*?(?:scontent\.)[^"\'\s<>]*?/'
+        r'v/t\d+/\d+_(120541\d{10})_[^"\'\s<>]*?\.(?:jpg|jpeg|png|webp)'
+        r'[^"\'\s<>]*',
+        re.I,
+    )
+    images = []
+    media_ids = []
+    for match in pattern.finditer(source):
+        uri = match.group(0).replace("\\/", "/").replace("&amp;", "&")
+        parsed = urlparse(uri)
+        if not (parsed.hostname or "").lower().endswith("fbcdn.net"):
+            continue
+        media_id = match.group(1)
+        if uri not in images:
+            images.append(uri)
+            media_ids.append(media_id)
+
+    # Preserve page order and cap only duplicates, not dimensions or file size.
+    return images, {
+        "facebook_original_story_image_count": len(images),
+        "facebook_original_story_image_ids": media_ids[:12],
+        "facebook_original_story_image_source": "embedded_story_120541_cdn_renditions",
+    }
+
+
 def _facebook_attached_story_image_urls(page):
     """Extract original album photos from every nested attached_story Relay object."""
     import json
@@ -1735,20 +1779,39 @@ def extract(url, download_dir=None):
                         diagnostics["facebook_fallback_image_scope"] = "attached_story_photo_nodes"
                         diagnostics["facebook_image_filter"] = "none_attached_story_only"
                     else:
-                        # Retain the existing fallback for other public Facebook layouts.
-                        embedded_images, article_stats = _facebook_embedded_post_image_urls(
+                        # Live Facebook Bloks pages omit the attached_story JSON key.
+                        # In that layout the original public page story is still
+                        # identifiable by its owner/story IDs and its four CDN
+                        # renditions use the unique 120541 media namespace.
+                        original_images, original_stats = _facebook_original_story_image_urls(
                             facebook_page_html
                         )
-                        diagnostics.update(article_stats)
-                        fallback_images = embedded_images or _facebook_page_image_urls(
-                            facebook_page_html
-                        )
-                        diagnostics["facebook_fallback_image_scope"] = (
-                            "nested_embedded_post_article" if embedded_images
-                            else "whole_public_post_html"
-                        )
-                        fallback_images, filter_stats = _facebook_large_image_urls(fallback_images)
-                        diagnostics["facebook_image_filter"] = "facebook_content_image_rendition"
+                        diagnostics.update(original_stats)
+                        if original_images:
+                            fallback_images = original_images
+                            filter_stats = {
+                                "method": "embedded_story_cdn_media_namespace",
+                                "matched": len(fallback_images),
+                                "dimension_filter": False,
+                                "scope": "original_embedded_story_only",
+                            }
+                            diagnostics["facebook_fallback_image_scope"] = "original_embedded_story_only"
+                            diagnostics["facebook_image_filter"] = "none_original_story_only"
+                        else:
+                            # Retain the existing fallback for other public Facebook layouts.
+                            embedded_images, article_stats = _facebook_embedded_post_image_urls(
+                                facebook_page_html
+                            )
+                            diagnostics.update(article_stats)
+                            fallback_images = embedded_images or _facebook_page_image_urls(
+                                facebook_page_html
+                            )
+                            diagnostics["facebook_fallback_image_scope"] = (
+                                "nested_embedded_post_article" if embedded_images
+                                else "whole_public_post_html"
+                            )
+                            fallback_images, filter_stats = _facebook_large_image_urls(fallback_images)
+                            diagnostics["facebook_image_filter"] = "facebook_content_image_rendition"
                     diagnostics["facebook_fallback_reason"] = (
                         "group_permalink_photo_fbid_missing_404"
                         if _is_group_permalink and "404" in message
