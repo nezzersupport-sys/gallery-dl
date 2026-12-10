@@ -217,6 +217,22 @@ def _facebook_page_structure_probe(page):
             })
     counts["facebook_fbcdn_samples"] = url_samples
 
+    # Expose bounded identifiers/contexts for the original embedded page story.
+    for key, token in {
+        "facebook_attached_story_key_count": "attached_story",
+        "facebook_original_story_owner_id_count": "100079760209181",
+        "facebook_original_story_id_count": "1205418608793468",
+    }.items():
+        counts[key] = source.count(token)
+    counts["facebook_original_photo_id_samples"] = list(dict.fromkeys(
+        re.findall(r"120541[0-9]{10}", source)
+    ))[:12]
+    owner_pos = source.find("100079760209181")
+    counts["facebook_original_owner_context"] = (
+        re.sub(r"\s+", " ", source[max(0, owner_pos - 900):owner_pos + 1800])[:2200]
+        if owner_pos >= 0 else ""
+    )
+
     keyword_samples = []
     for token in ('"photo"', '"attachments"', '"image"', '"creation_story"', 'comet_photo'):
         position = source.lower().find(token.lower())
