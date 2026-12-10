@@ -471,7 +471,7 @@ public class MainActivity extends Activity {
             + "var photoSet=/PhotoSetAttachment/.test(source)&&/original_content_id/.test(source);"
             + "var originalId=(source.match(/original_content_id.{0,40}?(\\d{8,})/)||[])[1]||'';"
             + "var ownerId=(source.match(/original_content_owner_id.{0,40}?(\\d{5,})/)||[])[1]||'';"
-            + "var best={},at=0,photoNodes=0,photoTypeCount=0,ownerMatchCount=0,viewerCount=0,imageCount=0;"
+            + "var best={},domBest={},at=0,photoNodes=0,photoTypeCount=0,ownerMatchCount=0,viewerCount=0,imageCount=0;"
             + "function add(raw){try{var u=raw.replace(/&amp;/g,'&').replace(/&#38;/g,'&').replace(/\\\\\\//g,'/');"
             + "var x=new URL(u,location.href),h=x.hostname.toLowerCase(),p=x.pathname;"
             + "if(!h.endsWith('fbcdn.net')||!/\\/v\\/t39\\.30808-6\\//.test(p))return;"
@@ -490,10 +490,11 @@ public class MainActivity extends Activity {
             + "var image=segment.match(/\\\"image\\\"\\s*:\\s*\\{[^}]{0,500}?\\\"uri\\\"\\s*:\\s*\\\"([^\\\"]+)\\\"/);"
             + "if(viewer){viewerCount++;add(viewer[1]);}else if(image){imageCount++;add(image[1]);}"
             + "photoNodes++;}at+=token.length;}}"
-            + "var out=Object.keys(best).map(function(k){return best[k].url;});"
+            + "var out=Object.keys(best).map(function(k){return best[k].url;}),domOut=[];"
+            + "try{var roots=[].slice.call(document.querySelectorAll('[role=\"article\"],article'));var root=roots.length?roots[0]:document;var imgs=[].slice.call(root.querySelectorAll('img'));for(var di=0;di<imgs.length;di++){var im=imgs[di],iw=im.naturalWidth||im.width||0,ih=im.naturalHeight||im.height||0;if(iw<180||ih<180)continue;var raw=im.currentSrc||im.src||'';if(!raw)continue;try{var du=new URL(raw,location.href);if(!/(^|\\.)fbcdn\\.net$/i.test(du.hostname))continue;if(!/^https?:$/.test(du.protocol))continue;var key=du.pathname;if(!domBest[key]||iw*ih>domBest[key].score)domBest[key]={url:du.href,score:iw*ih};}catch(e){}}domOut=Object.keys(domBest).map(function(k){return domBest[k].url;});}catch(e){}"
             + "var inlineScripts=[];for(var si2=0;si2<scripts.length;si2++){var st=scripts[si2].textContent||'';if(st&&inlineScripts.length<120)inlineScripts.push(st.slice(0,250000));}"
             + "var net=window.__nezzerNetworkLog||[];"
-            + "return JSON.stringify({sourcePhotoUrls:out,photoSet:photoSet,originalContentId:originalId,"
+            + "return JSON.stringify({sourcePhotoUrls:out,domPhotoUrls:domOut,photoSet:photoSet,originalContentId:originalId,"
             + "originalContentOwnerId:ownerId,photoNodeCount:photoNodes,photoTypeCount:photoTypeCount,"
             + "ownerMatchCount:ownerMatchCount,viewerImageCount:viewerCount,imageUriCount:imageCount,"
             + "rawIsMedia:rawIsMedia,rawPhotoSet:rawPhotoSet,rawOriginalId:rawOriginalId,rawTypename:rawTypename,rawViewer:rawViewer,"
@@ -510,13 +511,22 @@ public class MainActivity extends Activity {
                     JSONObject result = decoded instanceof String
                         ? new JSONObject((String) decoded) : (JSONObject) decoded;
                     JSONArray sourceUrls = result.optJSONArray("sourcePhotoUrls");
-                    if (result.optBoolean("photoSet", false) && sourceUrls != null) {
+                    if (result.optBoolean("photoSet", false) && sourceUrls != null && sourceUrls.length() > 0) {
                         collected.clear();
                         for (int i = 0; i < sourceUrls.length(); i++) {
                             String candidate = sourceUrls.optString(i, "");
                             if (!candidate.isEmpty() && !collected.contains(candidate)) collected.add(candidate);
                         }
                         pass[0] = 13;
+                    } else if (collected.isEmpty()) {
+                        JSONArray domUrls = result.optJSONArray("domPhotoUrls");
+                        if (domUrls != null) {
+                            for (int i = 0; i < domUrls.length(); i++) {
+                                String candidate = domUrls.optString(i, "");
+                                if (!candidate.isEmpty() && !collected.contains(candidate)) collected.add(candidate);
+                            }
+                        }
+                        if (!collected.isEmpty() && pass[0] >= 11) pass[0] = 29;
                     }
                     sourceLength[0] = result.optInt("sourceLength", sourceLength[0]);
                     try { JSONObject snapshot = new JSONObject(); snapshot.put("url", result.optString("url", "")); snapshot.put("title", result.optString("title", "")); snapshot.put("html", result.optString("fullHtml", "")); snapshot.put("inline_scripts", result.optJSONArray("inlineScripts") != null ? result.optJSONArray("inlineScripts") : new JSONArray()); snapshot.put("network_log", result.optJSONArray("networkLog") != null ? result.optJSONArray("networkLog") : new JSONArray()); snapshot.put("weblite_pipe_trace", result.optJSONArray("pipeTrace") != null ? result.optJSONArray("pipeTrace") : new JSONArray()); completeSourceSnapshot[0] = snapshot.toString(); } catch (Exception ignored) {}
@@ -562,14 +572,15 @@ public class MainActivity extends Activity {
                 JSONObject report = new JSONObject();
                 try {
                     report.put("input", link);
-                    report.put("strategy", "facebook_source_code_only_attached_story_photos");
+                    report.put("strategy", "facebook_source_first_dom_post_image_fallback");
                     report.put("login_requested", false);
                     report.put("webview_visible", false);
                     report.put("browser_passes", pass[0]);
                     report.put("browser_image_count", collected.size());
                     report.put("source_photo_count", collected.size());
                     report.put("source_attachment_type", "PhotoSetAttachment");
-                    report.put("source_analysis_only", true);
+                    report.put("source_analysis_only", false);
+                    report.put("dom_fallback_enabled", true);
                     report.put("source_code_length", sourceLength[0]);
                     report.put("complete_source_artifact", sourceArtifactPath[0]);
                     report.put("complete_source_json_length", completeSourceSnapshot[0].length());
