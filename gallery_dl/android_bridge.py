@@ -995,73 +995,114 @@ def extract(url, download_dir=None):
                         facebook_page_html = post_response.text[:1500000]
                         diagnostics["facebook_post_html_length"] = len(facebook_page_html)
 
-                        # Group permalink URLs can return a lightweight preview document
-                        # containing only the group's cover image. The canonical /posts/
-                        # endpoint often serves the full Comet/Relay payload with the
-                        # original album Photo nodes, so retry that endpoint before
-                        # running any image extraction against the preview.
+                        # A public group permalink can return only a preview. The earlier
+                        # browser probe succeeded on the group's /posts/ representation,
+                        # where Facebook emitted the actual post article and its Photo nodes.
+                        # Reproduce that source selection with plain HTTP only (no WebView,
+                        # cookies, login, or persisted session), across Facebook's public hosts.
                         import re as _fb_re
                         from urllib.parse import urlparse as _urlparse
                         _group_post_match = _fb_re.search(
-                            r"/groups/(\d+)/(?:permalink|posts)/(\d+)",
+                            r"/groups/(\\d+)/(?:permalink|posts)/(\\d+)",
                             _urlparse(url).path,
                             _fb_re.I,
                         )
                         _photo_marker_pattern = _fb_re.compile(
-                            r'"__isMedia"\s*:\s*"Photo"|'
-                            r'"__typename"\s*:\s*"Photo"',
+                            r'"__isMedia"\\s*:\\s*"Photo"|'
+                            r'"__typename"\\s*:\\s*"Photo"',
                             _fb_re.I,
                         )
-                        _initial_photo_markers = len(
+                        diagnostics["facebook_group_canonical_retry_attempted"] = False
+                        diagnostics["facebook_group_initial_photo_marker_count"] = len(
                             _photo_marker_pattern.findall(facebook_page_html)
                         )
-                        diagnostics["facebook_group_canonical_retry_attempted"] = False
-                        diagnostics["facebook_group_initial_photo_marker_count"] = _initial_photo_markers
-                        if _group_post_match and _initial_photo_markers == 0:
-                            _canonical_group_url = (
-                                "https://www.facebook.com/groups/{}/posts/{}/".format(
-                                    _group_post_match.group(1), _group_post_match.group(2)
+                        diagnostics["facebook_group_rendered_source_attempts"] = []
+                        if _group_post_match:
+                            _group_id, _post_id = _group_post_match.groups()
+                            _group_posts_urls = [
+                                "https://{}/groups/{}/posts/{}/".format(
+                                    _host, _group_id, _post_id
                                 )
-                            )
-                            diagnostics["facebook_group_canonical_retry_attempted"] = True
-                            diagnostics["facebook_group_canonical_retry_url"] = _canonical_group_url
-                            try:
-                                _canonical_response = requests.get(
-                                    _canonical_group_url, allow_redirects=True,
-                                    timeout=18, headers=browser_headers,
+                                for _host in (
+                                    "www.facebook.com",
+                                    "m.facebook.com",
+                                    "mbasic.facebook.com",
+                                    "touch.facebook.com",
                                 )
-                                diagnostics["facebook_group_canonical_retry_status"] = (
-                                    _canonical_response.status_code
-                                )
-                                if (
-                                    _canonical_response.status_code < 400
-                                    and "html" in _canonical_response.headers.get(
-                                        "Content-Type", ""
-                                    ).lower()
-                                ):
-                                    _canonical_html = _canonical_response.text[:1500000]
-                                    _canonical_photo_markers = len(
-                                        _photo_marker_pattern.findall(_canonical_html)
+                            ]
+                            _best_group_html = facebook_page_html
+                            _best_group_score = 0
+                            for _candidate_index, _candidate_url in enumerate(
+                                _group_posts_urls, 1
+                            ):
+                                diagnostics["facebook_group_canonical_retry_attempted"] = True
+                                try:
+                                    _candidate_response = requests.get(
+                                        _candidate_url, allow_redirects=True,
+                                        timeout=18, headers=browser_headers,
                                     )
-                                    diagnostics["facebook_group_canonical_photo_marker_count"] = (
-                                        _canonical_photo_markers
+                                    _candidate_html = (
+                                        _candidate_response.text[:1500000]
+                                        if _candidate_response.status_code < 400
+                                        and "html" in _candidate_response.headers.get(
+                                            "Content-Type", ""
+                                        ).lower()
+                                        else ""
                                     )
-                                    if _canonical_photo_markers > _initial_photo_markers:
-                                        facebook_page_html = _canonical_html
+                                    _candidate_markers = len(
+                                        _photo_marker_pattern.findall(_candidate_html)
+                                    ) if _candidate_html else 0
+                                    _candidate_attached, _candidate_attached_stats = (
+                                        _facebook_attached_story_image_urls(_candidate_html)
+                                    ) if _candidate_html else ([], {})
+                                    _candidate_album, _candidate_album_stats = (
+                                        _facebook_album_photo_node_image_urls(_candidate_html)
+                                    ) if _candidate_html else ([], {})
+                                    _candidate_articles, _candidate_article_stats = (
+                                        _facebook_embedded_post_image_urls(_candidate_html)
+                                    ) if _candidate_html else ([], {})
+                                    _candidate_score = max(
+                                        len(_candidate_attached),
+                                        len(_candidate_album),
+                                        len(_candidate_articles),
+                                        _candidate_markers,
+                                    )
+                                    diagnostics["facebook_group_rendered_source_attempts"].append({
+                                        "host": _urlparse(_candidate_url).netloc,
+                                        "status": _candidate_response.status_code,
+                                        "final_url": _candidate_response.url[:260],
+                                        "photo_markers": _candidate_markers,
+                                        "attached_story_images": len(_candidate_attached),
+                                        "photo_node_images": len(_candidate_album),
+                                        "article_images": len(_candidate_articles),
+                                        "score": _candidate_score,
+                                    })
+                                    if _candidate_score > _best_group_score:
+                                        _best_group_score = _candidate_score
+                                        _best_group_html = _candidate_html
                                         diagnostics["facebook_post_fetch_url"] = (
-                                            _canonical_response.url
-                                        )
-                                        diagnostics["facebook_post_html_length"] = len(
-                                            facebook_page_html
+                                            _candidate_response.url
                                         )
                                         diagnostics["facebook_group_canonical_retry_selected"] = True
-                                    else:
-                                        diagnostics["facebook_group_canonical_retry_selected"] = False
-                                _canonical_response.close()
-                            except Exception as _canonical_error:
-                                diagnostics["facebook_group_canonical_retry_error"] = (
-                                    str(_canonical_error)[:180]
+                                        diagnostics["facebook_group_canonical_retry_status"] = (
+                                            _candidate_response.status_code
+                                        )
+                                    _candidate_response.close()
+                                except Exception as _candidate_error:
+                                    diagnostics["facebook_group_rendered_source_attempts"].append({
+                                        "host": _urlparse(_candidate_url).netloc,
+                                        "error": str(_candidate_error)[:160],
+                                    })
+                            if _best_group_score > 0:
+                                facebook_page_html = _best_group_html
+                                diagnostics["facebook_post_html_length"] = len(
+                                    facebook_page_html
                                 )
+                                diagnostics["facebook_group_canonical_photo_marker_count"] = len(
+                                    _photo_marker_pattern.findall(facebook_page_html)
+                                )
+                            else:
+                                diagnostics["facebook_group_canonical_retry_selected"] = False
 
                         # Facebook share links can carry the original post owner
                         # inside the native_post deep-link token. The group permalink
