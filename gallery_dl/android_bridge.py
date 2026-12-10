@@ -1087,7 +1087,7 @@ def extract(url, download_dir=None):
                                         _native_token + "=" * (-len(_native_token) % 4)
                                     ).decode("utf-8", "ignore")
                                     _owner_match = _fb_re.search(
-                                        r"S:_I(\\d+):VK:(\\d+)", _native_decoded
+                                        r"S:_I(\d+):VK:(\d+)", _native_decoded
                                     )
                                     if _owner_match:
                                         _story_owner_id = _owner_match.group(1)
