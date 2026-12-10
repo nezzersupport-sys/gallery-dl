@@ -1243,32 +1243,50 @@ def extract(url, download_dir=None):
                 found.append(value)
 
         if pinterest_input:
-            # Only report image URLs that actually point at Pinterest's image CDN.
+            # Pinterest pins may contain a still image, a video, or both.
+            # Keep media on Pinterest's CDN and classify by the actual file extension.
             pinterest_images = []
+            pinterest_videos = []
             for candidate in found:
                 parsed_candidate = urlparse(candidate)
                 candidate_host = (parsed_candidate.hostname or "").lower()
                 candidate_path = parsed_candidate.path.lower()
-                if (parsed_candidate.scheme in ("http", "https")
-                        and (candidate_host == "pinimg.com" or candidate_host.endswith(".pinimg.com"))
-                        and re.search(r"\.(?:jpe?g|png|webp|avif)(?:$|/)", candidate_path)):
+                on_pinterest_cdn = (
+                    parsed_candidate.scheme in ("http", "https")
+                    and (candidate_host == "pinimg.com" or candidate_host.endswith(".pinimg.com"))
+                )
+                if not on_pinterest_cdn:
+                    continue
+                if re.search(r"\.(?:jpe?g|png|webp|avif)(?:$|/)", candidate_path):
                     if candidate not in pinterest_images:
                         pinterest_images.append(candidate)
+                elif re.search(r"\.(?:mp4|m4v|mov|webm)(?:$|/)", candidate_path):
+                    if candidate not in pinterest_videos:
+                        pinterest_videos.append(candidate)
             diagnostics["stdout_sample"] = [
                 (line.strip()[:220] if not line.strip().startswith(("http://", "https://"))
                  else "{}://{}{}".format(urlsplit(line.strip()).scheme,
                                          urlsplit(line.strip()).netloc,
                                          urlsplit(line.strip()).path)[:220])
-                for line in output_lines[:3]
+                for line in output_lines[:5]
             ]
             diagnostics["extracted_image_count"] = len(pinterest_images)
             diagnostics["image_url_valid"] = bool(pinterest_images)
-            if pinterest_images:
-                diagnostics["extraction_method"] = "pinterest_pinimg_image_urls"
-                return _result(urls=pinterest_images, code=code, diagnostics=diagnostics)
-            diagnostics["pinterest_rejected_output_count"] = len(found)
+            diagnostics["extracted_video_count"] = len(pinterest_videos)
+            diagnostics["video_url_valid"] = bool(pinterest_videos)
+            diagnostics["pinterest_rejected_output_count"] = (
+                len(found) - len(pinterest_images) - len(pinterest_videos)
+            )
+            if pinterest_images or pinterest_videos:
+                diagnostics["extraction_method"] = "pinterest_pinimg_media_urls"
+                return _result(
+                    urls=pinterest_images,
+                    videos=pinterest_videos,
+                    code=code,
+                    diagnostics=diagnostics,
+                )
             return _result(
-                error="لم يُرجع Pinterest رابط صورة صالحاً من نطاق pinimg.com.",
+                error="لم يُرجع Pinterest رابط صورة أو فيديو صالحاً من نطاق pinimg.com.",
                 code=code, diagnostics=diagnostics,
             )
 
