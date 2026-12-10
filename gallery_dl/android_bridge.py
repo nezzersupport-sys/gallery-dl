@@ -781,11 +781,13 @@ def extract(url, download_dir=None):
     except Exception as exc:
         diagnostics["google_imgres_error"] = "{}: {}".format(type(exc).__name__, exc)
 
-    # Use yt-dlp for TikTok and YouTube (including Shorts and shared ad-video URLs).
-    # YouTube in-stream ads that are not independently shareable are not separate video URLs.
+    # Use yt-dlp for TikTok, YouTube and Instagram Reels.
+    # Instagram photo posts/carousels continue through gallery-dl so every
+    # image in a multi-photo post can be returned instead of only one item.
     try:
         from urllib.parse import urlsplit
         input_host = (urlsplit(url).hostname or "").lower()
+        input_path = urlsplit(url).path.lower()
         is_tiktok_url = (
             input_host == "tiktok.com" or input_host.endswith(".tiktok.com")
             or input_host == "tiktokv.com" or input_host.endswith(".tiktokv.com")
@@ -796,15 +798,29 @@ def extract(url, download_dir=None):
                            "youtube-nocookie.com", "www.youtube-nocookie.com")
             or input_host.endswith(".youtube.com")
         )
+        is_instagram_url = (
+            input_host in ("instagram.com", "www.instagram.com", "m.instagram.com")
+            or input_host.endswith(".instagram.com")
+        )
+        is_instagram_video_url = (
+            is_instagram_url and (
+                input_path.startswith("/reel/")
+                or input_path.startswith("/reels/")
+                or input_path.startswith("/tv/")
+            )
+        )
     except Exception:
         is_tiktok_url = False
         is_youtube_url = False
+        is_instagram_url = False
+        is_instagram_video_url = False
 
-    if is_tiktok_url or is_youtube_url:
+    if is_tiktok_url or is_youtube_url or is_instagram_video_url:
         try:
             import yt_dlp
             import os
-            platform = "youtube" if is_youtube_url else "tiktok"
+            platform = ("youtube" if is_youtube_url else
+                        "instagram" if is_instagram_video_url else "tiktok")
             ydl_options = {
                 "quiet": True,
                 "no_warnings": True,
@@ -857,8 +873,8 @@ def extract(url, download_dir=None):
                 raise last_ytdlp_error
             if info:
                 cover_urls = []
-                if is_youtube_url:
-                    # Keep the original YouTube thumbnail/cover ahead of extracted frames.
+                if is_youtube_url or is_instagram_video_url:
+                    # Keep the platform's original thumbnail/cover ahead of extracted frames.
                     for thumbnail in sorted(
                             info.get("thumbnails") or [],
                             key=lambda item: (item.get("preference") or 0,
@@ -889,6 +905,7 @@ def extract(url, download_dir=None):
                         diagnostics["extraction_method"] = "yt_dlp_" + platform + "_native_download"
                         diagnostics["yt_dlp_extractor"] = info.get("extractor_key", "")
                         diagnostics["yt_dlp_video_id"] = info.get("id", "")
+                        diagnostics["video_platform"] = platform
                         diagnostics["yt_dlp_downloaded_bytes"] = downloaded_size
                         if downloaded_size >= 1024:
                             return _result(
@@ -920,6 +937,7 @@ def extract(url, download_dir=None):
                     diagnostics["yt_dlp_extractor"] = info.get("extractor_key", "")
                     diagnostics["yt_dlp_video_id"] = info.get("id", "")
                     diagnostics["yt_dlp_cover_count"] = len(cover_urls)
+                    diagnostics["video_platform"] = platform
                     return _result(
                         urls=cover_urls,
                         videos=video_candidates,
