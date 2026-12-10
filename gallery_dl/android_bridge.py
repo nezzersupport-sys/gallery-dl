@@ -1393,6 +1393,30 @@ def extract(url, download_dir=None):
                                     urls=_nested_images,
                                     diagnostics=diagnostics,
                                 )
+                            # The public HTML experiment confirmed that, for some
+                            # shared group posts, og:image points to the embedded
+                            # post photo (not the group cover). Use this narrowly
+                            # scoped metadata only after attached_story yielded
+                            # nothing; never fall back to arbitrary page CDN assets.
+                            _group_og_images = _facebook_og_image_urls(facebook_page_html)
+                            diagnostics["facebook_group_og_image_count"] = len(
+                                _group_og_images
+                            )
+                            diagnostics["facebook_group_og_image_samples"] = (
+                                _group_og_images[:4]
+                            )
+                            if _group_og_images:
+                                diagnostics["extraction_method"] = (
+                                    "facebook_group_post_og_image"
+                                )
+                                diagnostics["facebook_fallback_image_scope"] = (
+                                    "verified_group_post_og_metadata"
+                                )
+                                post_response.close()
+                                return _result(
+                                    urls=_group_og_images[:4],
+                                    diagnostics=diagnostics,
+                                )
                     post_response.close()
                 except requests.RequestException as post_error:
                     diagnostics["facebook_post_fetch_error"] = str(post_error)[:180]
