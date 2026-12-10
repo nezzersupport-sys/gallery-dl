@@ -173,7 +173,7 @@ public class MainActivity extends Activity {
                 initialReport.put("strategy", "instagram_photo_webview_first");
                 initialReport.put("direct_extraction", "skipped");
             } catch (Exception ignored) {}
-            extractInstagramPhotosWithWebView(link, initialReport.toString(2));
+            extractInstagramPhotosWithWebView(link, initialReport.toString());
             return;
         }
 
