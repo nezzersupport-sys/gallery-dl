@@ -527,6 +527,34 @@ public class MainActivity extends Activity {
         };
 
         webView.setWebViewClient(new WebViewClient() {
+            private boolean isWebUrl(String value) {
+                if (value == null) return false;
+                Uri parsed = Uri.parse(value);
+                String scheme = parsed.getScheme();
+                return "http".equalsIgnoreCase(scheme) || "https".equalsIgnoreCase(scheme);
+            }
+
+            private boolean interceptUnsupportedScheme(String targetUrl) {
+                if (isWebUrl(targetUrl)) return false;
+                if (!completed[0] && isCurrentSearch(generation)) {
+                    // Facebook sometimes redirects shared posts to fb://native_post/...
+                    // WebView cannot handle that app-only scheme. Keep the current
+                    // Facebook document alive instead of navigating to an error page
+                    // or launching the external Facebook app.
+                    status.setText("تم منع تحويل Facebook إلى رابط تطبيق داخلي. نواصل فحص صفحة المنشور...");
+                    handler.postDelayed(collectPass[0], 500);
+                }
+                return true;
+            }
+
+            @Override public boolean shouldOverrideUrlLoading(WebView view, String targetUrl) {
+                return interceptUnsupportedScheme(targetUrl);
+            }
+
+            @Override public boolean shouldOverrideUrlLoading(WebView view, android.webkit.WebResourceRequest request) {
+                return interceptUnsupportedScheme(request.getUrl().toString());
+            }
+
             @Override public void onPageStarted(WebView view, String loadedUrl, android.graphics.Bitmap favicon) {
                 if (!completed[0] && isCurrentSearch(generation)) {
                     status.setText("يتم فتح صفحة Facebook: " + loadedUrl);
