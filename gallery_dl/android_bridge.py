@@ -1457,21 +1457,37 @@ def extract(url, download_dir=None):
             message = stderr.getvalue().strip() or (
                 "لم يُرجع gallery-dl روابط صور. قد تكون الصفحة محمية أو تتطلب تسجيل الدخول."
             )
-            if (("KeyError - 'fbid'" in message or "KeyError: 'fbid'" in message)
-                    and facebook_page_html):
+            from urllib.parse import urlsplit as _urlsplit
+            _facebook_path = _urlsplit(url).path.lower()
+            _is_group_permalink = (
+                "/groups/" in _facebook_path and "/permalink/" in _facebook_path
+            )
+            _is_known_facebook_photo_failure = (
+                "KeyError - 'fbid'" in message
+                or "KeyError: 'fbid'" in message
+                or (_is_group_permalink and "HttpError" in message
+                    and "404" in message)
+            )
+            if (_is_known_facebook_photo_failure and facebook_page_html):
                 fallback_images = _facebook_page_image_urls(facebook_page_html)
+                diagnostics["facebook_fallback_reason"] = (
+                    "group_permalink_photo_fbid_missing_404"
+                    if _is_group_permalink and "404" in message
+                    else "gallery-dl_missing_fbid"
+                )
+                diagnostics["facebook_images_before_filter"] = len(fallback_images)
+                diagnostics["facebook_image_candidate_samples"] = fallback_images[:5]
+                fallback_images, filter_stats = _facebook_large_image_urls(fallback_images)
+                diagnostics["facebook_images_after_filter"] = len(fallback_images)
+                diagnostics["facebook_image_filter"] = "facebook_content_image_rendition"
+                diagnostics["facebook_image_dimension_filter"] = filter_stats
                 if fallback_images:
-                    diagnostics["extraction_method"] = "facebook_post_images_dimension_filtered"
-                    diagnostics["facebook_fallback_reason"] = "gallery-dl KeyError: fbid"
-                    diagnostics["facebook_fallback_images"] = len(fallback_images)
-                    diagnostics["facebook_images_before_filter"] = len(fallback_images)
-                    diagnostics["facebook_image_candidate_samples"] = fallback_images[:5]
-                    fallback_images, filter_stats = _facebook_large_image_urls(fallback_images)
-                    diagnostics["facebook_images_after_filter"] = len(fallback_images)
-                    diagnostics["facebook_image_filter"] = "all_large_renditions_by_url_dimensions"
-                    diagnostics["facebook_image_dimension_filter"] = filter_stats
+                    diagnostics["extraction_method"] = "facebook_group_post_html_fallback"
                     return _result(urls=fallback_images, diagnostics=diagnostics)
-                diagnostics["facebook_fallback_error"] = "No Facebook CDN image found in canonical post HTML"
+                diagnostics["facebook_fallback_error"] = (
+                    "No qualifying Facebook post-photo CDN images found in fetched HTML"
+                )
+                diagnostics.update(_facebook_page_structure_probe(facebook_page_html))
             return _result(error=message, code=code, diagnostics=diagnostics)
 
         if pinterest_input:
