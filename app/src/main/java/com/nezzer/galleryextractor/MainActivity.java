@@ -491,7 +491,13 @@ public class MainActivity extends Activity {
             + "if(viewer){viewerCount++;add(viewer[1]);}else if(image){imageCount++;add(image[1]);}"
             + "photoNodes++;}at+=token.length;}}"
             + "var out=Object.keys(best).map(function(k){return best[k].url;}),domOut=[];"
-            + "try{var roots=[].slice.call(document.querySelectorAll('[role=\"article\"],article'));var root=roots.length?roots[0]:document;var imgs=[].slice.call(root.querySelectorAll('img'));for(var di=0;di<imgs.length;di++){var im=imgs[di],iw=im.naturalWidth||im.width||0,ih=im.naturalHeight||im.height||0;if(iw<180||ih<180)continue;var raw=im.currentSrc||im.src||'';if(!raw)continue;try{var du=new URL(raw,location.href);if(!/(^|\\.)fbcdn\\.net$/i.test(du.hostname))continue;if(!/^https?:$/.test(du.protocol))continue;var key=du.pathname;if(!domBest[key]||iw*ih>domBest[key].score)domBest[key]={url:du.href,score:iw*ih};}catch(e){}}domOut=Object.keys(domBest).map(function(k){return domBest[k].url;});}catch(e){}"
+            + "try{var roots=[].slice.call(document.querySelectorAll('[role=\"article\"],article'));var root=null,rootScore=-1;"
+            + "if(originalId){for(var ri2=0;ri2<roots.length;ri2++){var candidateRoot=roots[ri2],candidateHtml=candidateRoot.innerHTML||'';if(candidateHtml.indexOf(originalId)<0)continue;var score=(candidateHtml.match(/media-vc-image/g)||[]).length;if(score>rootScore){root=candidateRoot;rootScore=score;}}}"
+            + "if(root){var imgs=[].slice.call(root.querySelectorAll('img'));for(var di=0;di<imgs.length;di++){var im=imgs[di],iw=im.naturalWidth||im.width||0,ih=im.naturalHeight||im.height||0;if(iw<220||ih<220)continue;"
+            + "var alt=(im.alt||'').toLowerCase(),marker=((im.getAttribute('data-visualcompletion')||'')+' '+(im.getAttribute('data-imgperflogname')||'')).toLowerCase();if(/profile|cover|group photo/.test(alt+' '+marker))continue;"
+            + "var anchor=im.closest('a[href]');if(anchor&&((anchor.href.indexOf('/groups/')>=0)||(anchor.href.indexOf('profile.php')>=0))&&anchor.href.indexOf(originalId)<0)continue;"
+            + "var raw=im.currentSrc||im.src||'';if(!raw)continue;try{var du=new URL(raw,location.href);if(!/(^|\\.)fbcdn\\.net$/i.test(du.hostname))continue;if(!/^https?:$/.test(du.protocol))continue;var key=du.pathname;if(!domBest[key]||iw*ih>domBest[key].score)domBest[key]={url:du.href,score:iw*ih};}catch(e){}}}"
+            + "domOut=Object.keys(domBest).map(function(k){return domBest[k].url;});}catch(e){}"
             + "var inlineScripts=[];for(var si2=0;si2<scripts.length;si2++){var st=scripts[si2].textContent||'';if(st&&inlineScripts.length<120)inlineScripts.push(st.slice(0,250000));}"
             + "var net=window.__nezzerNetworkLog||[];"
             + "return JSON.stringify({sourcePhotoUrls:out,domPhotoUrls:domOut,photoSet:photoSet,originalContentId:originalId,"
@@ -518,7 +524,8 @@ public class MainActivity extends Activity {
                             if (!candidate.isEmpty() && !collected.contains(candidate)) collected.add(candidate);
                         }
                         pass[0] = 13;
-                    } else if (collected.isEmpty()) {
+                    }
+                    {
                         JSONArray domUrls = result.optJSONArray("domPhotoUrls");
                         if (domUrls != null) {
                             for (int i = 0; i < domUrls.length(); i++) {
