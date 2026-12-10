@@ -557,13 +557,14 @@ public class MainActivity extends Activity {
                 int sampledFrames = 0;
                 int rejectedSimilarFrames = 0;
                 int completedCount = 0;
+                final File sourceVideoFile = videoFile;
                 try {
                     for (int segment = 0; segment < segmentCount; segment++) {
                         final long segmentStart = durationMs * segment / segmentCount;
                         final long segmentEnd = durationMs * (segment + 1) / segmentCount;
                         final int segmentId = segment;
                         completedSegments.submit(() -> extractVideoSegment(
-                            videoFile, imageFolder, segmentStart, segmentEnd,
+                            sourceVideoFile, imageFolder, segmentStart, segmentEnd,
                             sampleIntervalMs, segmentId));
                     }
 
@@ -584,9 +585,10 @@ public class MainActivity extends Activity {
                         for (FrameCandidate candidate : visibleCandidates) {
                             visibleFiles.add(candidate.file);
                         }
+                        final int progressCount = completedCount;
                         runOnUiThread(() -> {
                             status.setText("جارٍ استخراج اللقطات المختلفة... "
-                                + completedCount + "/" + segmentCount);
+                                + progressCount + "/" + segmentCount);
                             showVideoMedia(coverUrls, visibleFiles);
                         });
                     }
@@ -678,32 +680,46 @@ public class MainActivity extends Activity {
         MediaMetadataRetriever segmentRetriever = new MediaMetadataRetriever();
         try {
             segmentRetriever.setDataSource(videoFile.getAbsolutePath());
+            long lastPositionMs = -1L;
             for (long positionMs = startMs; positionMs < endMs; positionMs += intervalMs) {
-                Bitmap frame = segmentRetriever.getFrameAtTime(
-                    positionMs * 1000L, MediaMetadataRetriever.OPTION_CLOSEST);
-                if (frame == null) continue;
-                try {
-                    if (frame.getWidth() < 160 || frame.getHeight() < 160
-                            || !isUsefulFrame(frame)) continue;
-                    int[] signature = getFrameSignature(frame);
-                    File frameFile = new File(imageFolder,
-                        "video-frame-" + segmentId + "-" + positionMs + "-"
-                            + System.nanoTime() + ".jpg");
-                    try (FileOutputStream output = new FileOutputStream(frameFile)) {
-                        if (!frame.compress(Bitmap.CompressFormat.JPEG, 92, output)) {
-                            frameFile.delete();
-                            continue;
-                        }
-                    }
-                    results.add(new FrameCandidate(positionMs, frameFile, signature));
-                } finally {
-                    frame.recycle();
-                }
+                lastPositionMs = positionMs;
+                addVideoFrameCandidate(segmentRetriever, imageFolder, results,
+                    positionMs, segmentId);
+            }
+            long segmentLastMs = endMs - 1;
+            if (segmentLastMs >= startMs && segmentLastMs != lastPositionMs) {
+                addVideoFrameCandidate(segmentRetriever, imageFolder, results,
+                    segmentLastMs, segmentId);
             }
         } finally {
             try { segmentRetriever.release(); } catch (Exception ignored) {}
         }
         return results;
+    }
+
+    private void addVideoFrameCandidate(MediaMetadataRetriever retriever,
+            File imageFolder, List<FrameCandidate> results,
+            long positionMs, int segmentId) throws Exception {
+        Bitmap frame = retriever.getFrameAtTime(
+            positionMs * 1000L, MediaMetadataRetriever.OPTION_CLOSEST);
+        if (frame == null) return;
+        try {
+            if (frame.getWidth() < 160 || frame.getHeight() < 160
+                    || !isUsefulFrame(frame)) return;
+            int[] signature = getFrameSignature(frame);
+            File frameFile = new File(imageFolder,
+                "video-frame-" + segmentId + "-" + positionMs + "-"
+                    + System.nanoTime() + ".jpg");
+            try (FileOutputStream output = new FileOutputStream(frameFile)) {
+                if (!frame.compress(Bitmap.CompressFormat.JPEG, 92, output)) {
+                    frameFile.delete();
+                    return;
+                }
+            }
+            results.add(new FrameCandidate(positionMs, frameFile, signature));
+        } finally {
+            frame.recycle();
+        }
     }
 
     private List<FrameCandidate> selectDistinctCandidates(
