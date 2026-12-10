@@ -393,7 +393,7 @@ public class MainActivity extends Activity {
             String path = uri.getPath() == null ? "" : uri.getPath().toLowerCase(java.util.Locale.US);
             boolean facebook = host.equals("facebook.com") || host.endsWith(".facebook.com");
             return facebook && (path.startsWith("/share/p/")
-                || path.matches("/groups/\\\\d+/(?:permalink|posts)/\\\\d+/?"));
+                || path.matches("/groups/\\d+/(?:permalink|posts)/\\d+/?"));
         } catch (Exception ignored) {
             return false;
         }
@@ -438,13 +438,13 @@ public class MainActivity extends Activity {
             + "function add(u,img){if(!u)return;try{u=new URL(u,location.href).href;"
             + "var x=new URL(u),h=x.hostname.toLowerCase(),p=x.pathname.toLowerCase();"
             + "if(!(h.endsWith('fbcdn.net')||h.endsWith('fbsbx.com')))return;"
-            + "if(/(scontent.*\\\\.(?:svg|gif)|rsrc\\\\.php|emoji|safe_image|profile_pic)/i.test(p))return;"
+            + "if(/(scontent.*\\.(?:svg|gif)|rsrc\\.php|emoji|safe_image|profile_pic)/i.test(p))return;"
             + "if(img&&(img.naturalWidth<180||img.naturalHeight<180))return;"
             + "var key=x.origin+x.pathname;if(!seen[key]){seen[key]=1;out.push(u);}}catch(e){}}"
             + "root.querySelectorAll('img').forEach(function(i){"
             + "add(i.currentSrc||i.src,i);"
             + "var ss=i.getAttribute('srcset')||'';ss.split(',').forEach(function(v){"
-            + "var u=v.trim().split(/\\\\s+/)[0];add(u,null);});"
+            + "var u=v.trim().split(/\\s+/)[0];add(u,null);});"
             + "});"
             + "var buttons=Array.from(root.querySelectorAll('button,[role=button]'));"
             + "var next=buttons.find(function(b){var t=((b.getAttribute('aria-label')||'')+' '+"
