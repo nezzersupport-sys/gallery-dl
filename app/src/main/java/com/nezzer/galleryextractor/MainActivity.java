@@ -9,6 +9,11 @@ import android.media.MediaMetadataRetriever;
 import android.net.Uri;
 import android.os.Bundle;
 import android.view.View;
+import android.webkit.WebSettings;
+import android.webkit.WebView;
+import android.webkit.WebViewClient;
+import android.os.Handler;
+import android.os.Looper;
 import android.widget.Button;
 import android.widget.EditText;
 import android.widget.GridLayout;
@@ -208,6 +213,11 @@ public class MainActivity extends Activity {
                         processTikTokVideo(videoUrls, videoHeaders, "");
                         return;
                     }
+                    if (urls.isEmpty() && isInstagramPhotoPost(link)) {
+                        status.setText("تعذر الاستخراج المباشر. جارٍ فتح المنشور داخل متصفح داخلي لاستخراج الصور...");
+                        extractInstagramPhotosWithWebView(link, reportText);
+                        return;
+                    }
                     if (urls.isEmpty()) {
                         lastReport = reportText;
                         copyReportButton.setVisibility(View.VISIBLE);
@@ -229,6 +239,97 @@ public class MainActivity extends Activity {
                 });
             }
         });
+    }
+
+    private boolean isInstagramPhotoPost(String value) {
+        try {
+            Uri uri = Uri.parse(value);
+            String host = uri.getHost() == null ? "" : uri.getHost().toLowerCase(java.util.Locale.US);
+            String path = uri.getPath() == null ? "" : uri.getPath();
+            return (host.equals("instagram.com") || host.endsWith(".instagram.com"))
+                && path.matches("/p/[^/]+/?");
+        } catch (Exception ignored) {
+            return false;
+        }
+    }
+
+    // Instagram may serve a login overlay while still rendering public post media
+    // in the browser. Use an isolated, invisible WebView as a final photo-post fallback.
+    private void extractInstagramPhotosWithWebView(String link, String previousReport) {
+        final WebView webView = new WebView(this);
+        final boolean[] completed = { false };
+        final Handler handler = new Handler(Looper.getMainLooper());
+        webView.setVisibility(View.GONE);
+        webView.setAlpha(0f);
+        webView.setWebViewClient(new WebViewClient() {
+            @Override public void onPageFinished(WebView view, String loadedUrl) {
+                handler.postDelayed(() -> {
+                    if (completed[0]) return;
+                    String javascript = "(function(){"
+                        + "var out=[],seen={};"
+                        + "function add(u){if(!u)return;try{u=new URL(u,location.href).href;"
+                        + "var x=new URL(u),h=x.hostname.toLowerCase(),p=x.pathname.toLowerCase();"
+                        + "if(!(h.endsWith('cdninstagram.com')||h.endsWith('fbcdn.net')))return;"
+                        + "if(p.indexOf('rsrc.php')>=0||p.indexOf('/profile_pic')>=0)return;"
+                        + "if(!(/\\\\.(jpe?g|png|webp|avif)(?:$)/i.test(p)||p.indexOf('/t51.')>=0||p.indexOf('/t39.')>=0))return;"
+                        + "if(!seen[u]){seen[u]=1;out.push(u);}}catch(e){}}"
+                        + "document.querySelectorAll('meta[property=\\\"og:image\\\"],meta[name=\\\"twitter:image\\\"]').forEach(function(e){add(e.content)});"
+                        + "document.querySelectorAll('img').forEach(function(e){"
+                        + "if(e.naturalWidth>=200&&e.naturalHeight>=200){add(e.currentSrc||e.src);}"
+                        + "var ss=e.getAttribute('srcset')||'';ss.split(',').forEach(function(v){add(v.trim().split(/\\\\s+/)[0])});});"
+                        + "document.querySelectorAll('script').forEach(function(e){var t=e.textContent||'';"
+                        + "var re=/(?:display_url|image_url|thumbnail_src)\\\\\\\"?\\\\s*:\\\\s*\\\\\\\"(https?:[^\\\\\\\"]+)/g,m;"
+                        + "while((m=re.exec(t))!==null)add(m[1].replace(/\\\\\\\\u0026/g,'&').replace(/\\\\\\\\\\\\//g,'/'));});"
+                        + "return JSON.stringify(out);})()";
+                    view.evaluateJavascript(javascript, value -> {
+                        if (completed[0]) return;
+                        List<String> images = new ArrayList<>();
+                        try {
+                            Object decoded = new org.json.JSONTokener(value).nextValue();
+                            JSONArray array = decoded instanceof String
+                                ? new JSONArray((String) decoded) : (JSONArray) decoded;
+                            for (int i = 0; i < array.length(); i++) {
+                                String candidate = array.optString(i, "");
+                                if (!candidate.isEmpty() && !images.contains(candidate)) images.add(candidate);
+                            }
+                        } catch (Exception ignored) {}
+                        completed[0] = true;
+                        handler.removeCallbacksAndMessages(null);
+                        webView.stopLoading();
+                        webView.destroy();
+                        if (!images.isEmpty()) {
+                            lastReport = previousReport;
+                            copyReportButton.setText("نسخ تقرير التشخيص");
+                            copyReportButton.setVisibility(View.VISIBLE);
+                            status.setText("تم العثور على " + images.size()
+                                + " صورة من صفحة Instagram داخل المتصفح. اضغط لإرسال الصورة إلى Nezzer.");
+                            showImages(images);
+                        } else {
+                            lastReport = previousReport;
+                            copyReportButton.setText("نسخ تقرير التشخيص");
+                            copyReportButton.setVisibility(View.VISIBLE);
+                            status.setText("لم يعرض Instagram روابط صور المنشور داخل المتصفح. انسخ تقرير التشخيص وأرسله هنا.");
+                        }
+                    });
+                }, 1800);
+            }
+        });
+        WebSettings settings = webView.getSettings();
+        settings.setJavaScriptEnabled(true);
+        settings.setDomStorageEnabled(true);
+        settings.setLoadsImagesAutomatically(true);
+        settings.setUserAgentString("Mozilla/5.0 (Linux; Android 15; SM-G9910) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36");
+        handler.postDelayed(() -> {
+            if (completed[0]) return;
+            completed[0] = true;
+            webView.stopLoading();
+            webView.destroy();
+            lastReport = previousReport;
+            copyReportButton.setText("نسخ تقرير التشخيص");
+            copyReportButton.setVisibility(View.VISIBLE);
+            status.setText("انتهت مهلة تحميل Instagram دون استخراج الصور. انسخ تقرير التشخيص وأرسله هنا.");
+        }, 25000);
+        webView.loadUrl(link);
     }
 
     private void showImages(List<String> urls) {
