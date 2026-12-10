@@ -442,11 +442,12 @@ public class MainActivity extends Activity {
         final String[] originalContentOwnerId = { "" };
         final String[] loadError = { "" };
         final int[] fallbackIndex = { 0 };
-        final String[] fallbackUrls = {
-            link.replace("www.facebook.com", "m.facebook.com"),
-            link.replace("www.facebook.com", "touch.facebook.com"),
-            link.replace("www.facebook.com", "mbasic.facebook.com")
-        };
+        final List<String> fallbackUrls = new ArrayList<>();
+        // Keep the original share-link fallbacks, but also retry the resolved
+        // canonical post URL when Facebook attempts to hand off to fb://native_post.
+        fallbackUrls.add(link.replace("www.facebook.com", "m.facebook.com"));
+        fallbackUrls.add(link.replace("www.facebook.com", "touch.facebook.com"));
+        fallbackUrls.add(link.replace("www.facebook.com", "mbasic.facebook.com"));
         final Runnable[] collectPass = new Runnable[1];
 
         Runnable cleanup = () -> {
@@ -653,6 +654,9 @@ public class MainActivity extends Activity {
             @Override public boolean shouldOverrideUrlLoading(WebView view, String url) {
                 if (!isWebUrl(url)) {
                     loadError[0] = "Blocked non-web navigation: " + url;
+                    if (url != null && url.regionMatches(true, 0, "fb://", 0, 5)) {
+                        tryFallback(view);
+                    }
                     return true;
                 }
                 return false;
@@ -667,14 +671,33 @@ public class MainActivity extends Activity {
                 return false;
             }
             private boolean tryFallback(WebView view) {
-                while (fallbackIndex[0] < fallbackUrls.length) {
-                    String next = fallbackUrls[fallbackIndex[0]++];
-                    if (next.equals(finalPageUrl[0])) continue;
+                // The short share URL often resolves to /groups/<id>/posts/<id>/.
+                // Retry that resolved URL on mobile hosts before retrying the short URL.
+                if (fallbackIndex[0] == 0) {
+                    String current = view.getUrl();
+                    if (current != null && current.startsWith("https://")) {
+                        String[] hosts = {"m.facebook.com", "touch.facebook.com", "mbasic.facebook.com", "www.facebook.com"};
+                        for (String host : hosts) {
+                            try {
+                                android.net.Uri parsed = android.net.Uri.parse(current);
+                                String candidate = parsed.buildUpon().encodedAuthority(host).build().toString();
+                                if (!candidate.equals(current) && !fallbackUrls.contains(candidate)) {
+                                    fallbackUrls.add(0, candidate);
+                                }
+                            } catch (Exception ignored) {}
+                        }
+                    }
+                }
+                while (fallbackIndex[0] < fallbackUrls.size()) {
+                    String next = fallbackUrls.get(fallbackIndex[0]++);
+                    if (next.equals(view.getUrl()) || next.equals(finalPageUrl[0])) continue;
                     finalPageUrl[0] = next;
+                    loadError[0] = "Retrying public post on fallback host: " + next;
                     view.loadUrl(next);
                     return true;
                 }
-                return false;            }
+                return false;
+            }
             @Override public void onReceivedError(WebView view, int errorCode, String description, String failingUrl) {
                 if (completed[0] || !isCurrentSearch(generation)) return;
                 loadError[0] = "code=" + errorCode + ", description=" + description + ", url=" + failingUrl;
