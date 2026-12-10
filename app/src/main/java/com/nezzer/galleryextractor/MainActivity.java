@@ -274,44 +274,65 @@ public class MainActivity extends Activity {
                         + "var x=new URL(u),h=x.hostname.toLowerCase(),p=x.pathname.toLowerCase();"
                         + "if(!(h.endsWith('cdninstagram.com')||h.endsWith('fbcdn.net')))return;"
                         + "if(p.indexOf('rsrc.php')>=0||p.indexOf('/profile_pic')>=0)return;"
-                        + "if(!(p.indexOf('/t51.')>=0||p.indexOf('/t39.')>=0||/\\.(jpg|jpeg|png|webp|avif)$/i.test(p)))return;"
+                        + "if(!(p.indexOf('/t51.')>=0||p.indexOf('/t39.')>=0||/\\\\.(jpg|jpeg|png|webp|avif)$/i.test(p)))return;"
                         + "if(!seen[u]){seen[u]=1;out.push(u);}}catch(e){}}"
-                        + "document.querySelectorAll(\"meta[property='og:image'],meta[name='twitter:image']\").forEach(function(e){add(e.content)});"
-                        + "document.querySelectorAll('img').forEach(function(e){"
-                        + "if(e.naturalWidth>=200&&e.naturalHeight>=200)add(e.currentSrc||e.src);"
+                        + "var root=document.querySelector('article')||document;"
+                        + "root.querySelectorAll('img').forEach(function(e){"
+                        + "if(e.naturalWidth>=180&&e.naturalHeight>=180)add(e.currentSrc||e.src);"
                         + "var ss=e.getAttribute('srcset')||'';ss.split(',').forEach(function(v){add(v.trim().split(' ')[0])});});"
-                        + "return JSON.stringify(out);})()";
-                    view.evaluateJavascript(javascript, value -> {
-                        if (completed[0]) return;
-                        List<String> images = new ArrayList<>();
-                        try {
-                            Object decoded = new org.json.JSONTokener(value).nextValue();
-                            JSONArray array = decoded instanceof String
-                                ? new JSONArray((String) decoded) : (JSONArray) decoded;
-                            for (int i = 0; i < array.length(); i++) {
-                                String candidate = array.optString(i, "");
-                                if (!candidate.isEmpty() && !images.contains(candidate)) images.add(candidate);
+                        + "var buttons=Array.from(document.querySelectorAll('button,[role=button]'));"
+                        + "var next=buttons.find(function(b){var a=((b.getAttribute('aria-label')||'')+' '+(b.innerText||'')).toLowerCase();"
+                        + "return /next|التالي|suivant|siguiente|weiter|次へ/.test(a)&&b.getClientRects().length;});"
+                        + "if(next)next.click();"
+                        + "return JSON.stringify({urls:out,next:!!next});})()";
+                    final List<String> collectedImages = new ArrayList<>();
+                    final int[] carouselPass = { 0 };
+                    final boolean[] finished = { false };
+                    final Runnable[] collectPass = new Runnable[1];
+                    collectPass[0] = () -> {
+                        if (finished[0] || completed[0]) return;
+                        view.evaluateJavascript(javascript, value -> {
+                            try {
+                                Object decoded = new org.json.JSONTokener(value).nextValue();
+                                JSONObject result = decoded instanceof String
+                                    ? new JSONObject((String) decoded) : (JSONObject) decoded;
+                                JSONArray found = result.optJSONArray("urls");
+                                if (found != null) {
+                                    for (int i = 0; i < found.length(); i++) {
+                                        String candidate = found.optString(i, "");
+                                        if (!candidate.isEmpty() && !collectedImages.contains(candidate)) {
+                                            collectedImages.add(candidate);
+                                        }
+                                    }
+                                }
+                            } catch (Exception ignored) {}
+                            carouselPass[0]++;
+                            if (carouselPass[0] < 10) {
+                                handler.postDelayed(collectPass[0], 750);
+                                return;
                             }
-                        } catch (Exception ignored) {}
-                        completed[0] = true;
-                        handler.removeCallbacksAndMessages(null);
-                        webView.stopLoading();
-                        if (webView.getParent() instanceof ViewGroup) ((ViewGroup) webView.getParent()).removeView(webView);
-                        webView.destroy();
-                        if (!images.isEmpty()) {
-                            lastReport = previousReport;
-                            copyReportButton.setText("نسخ تقرير التشخيص");
-                            copyReportButton.setVisibility(View.VISIBLE);
-                            status.setText("تم العثور على " + images.size()
-                                + " صورة من صفحة Instagram داخل المتصفح. اضغط لإرسال الصورة إلى Nezzer.");
-                            showImages(images);
-                        } else {
-                            lastReport = previousReport;
-                            copyReportButton.setText("نسخ تقرير التشخيص");
-                            copyReportButton.setVisibility(View.VISIBLE);
-                            status.setText("لم يعرض Instagram روابط صور المنشور داخل المتصفح. انسخ تقرير التشخيص وأرسله هنا.");
-                        }
-                    });
+                            finished[0] = true;
+                            completed[0] = true;
+                            handler.removeCallbacksAndMessages(null);
+                            webView.stopLoading();
+                            if (webView.getParent() instanceof ViewGroup) ((ViewGroup) webView.getParent()).removeView(webView);
+                            webView.destroy();
+                            if (!collectedImages.isEmpty()) {
+                                lastReport = previousReport;
+                                copyReportButton.setText("نسخ تقرير التشخيص");
+                                copyReportButton.setVisibility(View.VISIBLE);
+                                status.setText("تم العثور على " + collectedImages.size()
+                                    + " صورة مختلفة من منشور Instagram. اضغط لإرسال الصورة إلى Nezzer.");
+                                showImages(collectedImages);
+                            } else {
+                                lastReport = previousReport;
+                                copyReportButton.setText("نسخ تقرير التشخيص");
+                                copyReportButton.setVisibility(View.VISIBLE);
+                                status.setText("لم يعرض Instagram روابط صور المنشور داخل المتصفح. انسخ تقرير التشخيص وأرسله هنا.");
+                            }
+                        });
+                    };
+                    handler.postDelayed(collectPass[0], 1800);
                 }, 1800);
             }
         });
