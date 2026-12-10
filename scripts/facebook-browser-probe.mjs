@@ -2,10 +2,8 @@ import { chromium } from "playwright";
 import fs from "node:fs";
 
 const urls = (process.env.FACEBOOK_TEST_URLS || [
-  "https://www.facebook.com/share/p/1N4RsMEnwo/",
-  "https://www.facebook.com/share/p/1C2xXHgqkc/",
-  "https://www.facebook.com/share/p/1AQdG3aCdb/"
-].join("\n")).split(/\s+/).filter(Boolean);
+  "https://www.facebook.com/share/p/1KoABWxLPL/"
+].join("\n")).split(/\\s+/).filter(Boolean);
 
 const browser = await chromium.launch({ headless: true, args: ["--no-sandbox"] });
 const output = { started_at: new Date().toISOString(), tests: [] };
