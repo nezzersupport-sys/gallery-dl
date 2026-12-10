@@ -38,9 +38,25 @@ import org.json.JSONArray;
 import org.json.JSONObject;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.CompletionService;
+import java.util.concurrent.ExecutorCompletionService;
+import java.util.concurrent.Future;
+import java.util.Collections;
+import java.util.Comparator;
 
 public class MainActivity extends Activity {
     private final ExecutorService executor = Executors.newFixedThreadPool(4);
+
+    private static class FrameCandidate {
+        final long timeMs;
+        final File file;
+        final int[] signature;
+        FrameCandidate(long timeMs, File file, int[] signature) {
+            this.timeMs = timeMs;
+            this.file = file;
+            this.signature = signature;
+        }
+    }
     private EditText linkInput;
     private TextView status;
     private ProgressBar progress;
@@ -528,87 +544,79 @@ public class MainActivity extends Activity {
                 if (!imageFolder.exists() && !imageFolder.mkdirs()) {
                     throw new Exception("تعذر إنشاء مجلد الصور المؤقت.");
                 }
-                // Scan the complete video timeline at regular intervals.
-                // Keep every visually distinct scene; there is no output-frame cap.
-                // Compact signatures avoid retaining full-resolution bitmaps in memory.
-                List<int[]> acceptedSignatures = new ArrayList<>();
+                // Split the timeline into independent ranges. Each worker owns its
+                // MediaMetadataRetriever, so decoding can run concurrently without
+                // sharing a non-thread-safe retriever instance.
                 final long sampleIntervalMs = 500L;
+                final long minimumFrameGapMs = 1500L;
+                final int segmentCount = 4;
+                ExecutorService segmentExecutor = Executors.newFixedThreadPool(segmentCount);
+                CompletionService<List<FrameCandidate>> completedSegments =
+                    new ExecutorCompletionService<>(segmentExecutor);
+                List<FrameCandidate> allCandidates = new ArrayList<>();
                 int sampledFrames = 0;
                 int rejectedSimilarFrames = 0;
-                int sampleIndex = 0;
-                long lastSampledPositionMs = -1L;
-                for (long positionMs = 0; positionMs < durationMs;
-                        positionMs += sampleIntervalMs) {
-                    lastSampledPositionMs = positionMs;
-                    Bitmap frame = retriever.getFrameAtTime(
-                        positionMs * 1000L, MediaMetadataRetriever.OPTION_CLOSEST);
-                    sampleIndex++;
-                    if (frame == null) continue;
-                    sampledFrames++;
-                    if (frame.getWidth() < 160 || frame.getHeight() < 160
-                            || !isUsefulFrame(frame)) {
-                        frame.recycle();
-                        continue;
+                int completedCount = 0;
+                try {
+                    for (int segment = 0; segment < segmentCount; segment++) {
+                        final long segmentStart = durationMs * segment / segmentCount;
+                        final long segmentEnd = durationMs * (segment + 1) / segmentCount;
+                        final int segmentId = segment;
+                        completedSegments.submit(() -> extractVideoSegment(
+                            videoFile, imageFolder, segmentStart, segmentEnd,
+                            sampleIntervalMs, segmentId));
                     }
-                    int[] signature = getFrameSignature(frame);
-                    boolean similar = false;
-                    for (int[] accepted : acceptedSignatures) {
-                        if (isSimilarFrame(accepted, signature)) {
-                            similar = true;
-                            break;
+
+                    // Render each completed segment immediately; don't wait for the
+                    // slowest part of the video before showing the first thumbnails.
+                    while (completedCount < segmentCount) {
+                        Future<List<FrameCandidate>> finished = completedSegments.take();
+                        List<FrameCandidate> segmentCandidates = finished.get();
+                        completedCount++;
+                        allCandidates.addAll(segmentCandidates);
+                        sampledFrames += segmentCandidates.size();
+                        Collections.sort(allCandidates,
+                            Comparator.comparingLong(candidate -> candidate.timeMs));
+
+                        List<FrameCandidate> visibleCandidates =
+                            selectDistinctCandidates(allCandidates, minimumFrameGapMs);
+                        List<File> visibleFiles = new ArrayList<>();
+                        for (FrameCandidate candidate : visibleCandidates) {
+                            visibleFiles.add(candidate.file);
                         }
+                        runOnUiThread(() -> {
+                            status.setText("جارٍ استخراج اللقطات المختلفة... "
+                                + completedCount + "/" + segmentCount);
+                            showVideoMedia(coverUrls, visibleFiles);
+                        });
                     }
-                    if (similar) {
-                        rejectedSimilarFrames++;
-                        frame.recycle();
-                        continue;
-                    }
-                    File frameFile = new File(imageFolder,
-                        "video-frame-" + System.currentTimeMillis() + "-" + sampleIndex + ".jpg");
-                    try (FileOutputStream output = new FileOutputStream(frameFile)) {
-                        frame.compress(Bitmap.CompressFormat.JPEG, 92, output);
-                    }
-                    frames.add(frameFile);
-                    acceptedSignatures.add(signature);
-                    frame.recycle();
+                } finally {
+                    segmentExecutor.shutdownNow();
                 }
-                // Always inspect the final moment as well, even when duration is not
-                // an exact multiple of the sampling interval.
-                long finalPositionMs = durationMs - 1;
-                if (finalPositionMs >= 0 && finalPositionMs != lastSampledPositionMs) {
-                    Bitmap frame = retriever.getFrameAtTime(
-                        finalPositionMs * 1000L, MediaMetadataRetriever.OPTION_CLOSEST);
-                    if (frame != null) {
-                        sampledFrames++;
-                        if (frame.getWidth() >= 160 && frame.getHeight() >= 160
-                                && isUsefulFrame(frame)) {
-                            int[] signature = getFrameSignature(frame);
-                            boolean similar = false;
-                            for (int[] accepted : acceptedSignatures) {
-                                if (isSimilarFrame(accepted, signature)) {
-                                    similar = true;
-                                    break;
-                                }
-                            }
-                            if (similar) {
-                                rejectedSimilarFrames++;
-                            } else {
-                                File frameFile = new File(imageFolder,
-                                    "video-frame-" + System.currentTimeMillis() + "-final.jpg");
-                                try (FileOutputStream output = new FileOutputStream(frameFile)) {
-                                    frame.compress(Bitmap.CompressFormat.JPEG, 92, output);
-                                }
-                                frames.add(frameFile);
-                                acceptedSignatures.add(signature);
-                            }
-                        }
-                        frame.recycle();
+
+                List<FrameCandidate> selectedCandidates =
+                    selectDistinctCandidates(allCandidates, minimumFrameGapMs);
+                java.util.HashSet<File> selectedFiles = new java.util.HashSet<>();
+                for (FrameCandidate candidate : selectedCandidates) {
+                    selectedFiles.add(candidate.file);
+                }
+                for (FrameCandidate candidate : allCandidates) {
+                    if (!selectedFiles.contains(candidate.file)) {
+                        try { candidate.file.delete(); } catch (Exception ignored) {}
+                        rejectedSimilarFrames++;
                     }
+                }
+                frames.clear();
+                for (FrameCandidate candidate : selectedCandidates) {
+                    frames.add(candidate.file);
                 }
                 videoDiagnostics.put("frame_sample_interval_ms", sampleIntervalMs);
-                videoDiagnostics.put("frame_selection_strategy", "all_distinct_frames_full_timeline_no_limit");
+                videoDiagnostics.put("minimum_frame_time_gap_ms", minimumFrameGapMs);
+                videoDiagnostics.put("parallel_segments", segmentCount);
+                videoDiagnostics.put("frame_selection_strategy",
+                    "parallel_full_timeline_distinct_frames_progressive_display");
                 videoDiagnostics.put("frames_sampled", sampledFrames);
-                videoDiagnostics.put("similar_frames_rejected", rejectedSimilarFrames);
+                videoDiagnostics.put("similar_or_near_frames_rejected", rejectedSimilarFrames);
                 videoDiagnostics.put("frames_selected", frames.size());
                 if (frames.isEmpty()) {
                     throw new Exception("لم نعثر على لقطات واضحة ومختلفة داخل الفيديو.");
@@ -661,6 +669,58 @@ public class MainActivity extends Activity {
                 }
             }
         });
+    }
+
+    private List<FrameCandidate> extractVideoSegment(
+            File videoFile, File imageFolder, long startMs, long endMs,
+            long intervalMs, int segmentId) throws Exception {
+        List<FrameCandidate> results = new ArrayList<>();
+        MediaMetadataRetriever segmentRetriever = new MediaMetadataRetriever();
+        try {
+            segmentRetriever.setDataSource(videoFile.getAbsolutePath());
+            for (long positionMs = startMs; positionMs < endMs; positionMs += intervalMs) {
+                Bitmap frame = segmentRetriever.getFrameAtTime(
+                    positionMs * 1000L, MediaMetadataRetriever.OPTION_CLOSEST);
+                if (frame == null) continue;
+                try {
+                    if (frame.getWidth() < 160 || frame.getHeight() < 160
+                            || !isUsefulFrame(frame)) continue;
+                    int[] signature = getFrameSignature(frame);
+                    File frameFile = new File(imageFolder,
+                        "video-frame-" + segmentId + "-" + positionMs + "-"
+                            + System.nanoTime() + ".jpg");
+                    try (FileOutputStream output = new FileOutputStream(frameFile)) {
+                        if (!frame.compress(Bitmap.CompressFormat.JPEG, 92, output)) {
+                            frameFile.delete();
+                            continue;
+                        }
+                    }
+                    results.add(new FrameCandidate(positionMs, frameFile, signature));
+                } finally {
+                    frame.recycle();
+                }
+            }
+        } finally {
+            try { segmentRetriever.release(); } catch (Exception ignored) {}
+        }
+        return results;
+    }
+
+    private List<FrameCandidate> selectDistinctCandidates(
+            List<FrameCandidate> candidates, long minimumGapMs) {
+        List<FrameCandidate> selected = new ArrayList<>();
+        for (FrameCandidate candidate : candidates) {
+            boolean reject = false;
+            for (FrameCandidate accepted : selected) {
+                if (candidate.timeMs - accepted.timeMs < minimumGapMs
+                        || isSimilarFrame(accepted.signature, candidate.signature)) {
+                    reject = true;
+                    break;
+                }
+            }
+            if (!reject) selected.add(candidate);
+        }
+        return selected;
     }
 
     // Reject near-black, near-white and visually flat frames.
