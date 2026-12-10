@@ -448,8 +448,6 @@ public class MainActivity extends Activity {
                 + "var ss=i.getAttribute('srcset')||'';ss.split(',').forEach(function(v){"
                 + "var u=v.trim().split(/\\s+/)[0];add(u,null);});"
                 + "});"
-                + "root.querySelectorAll('a[href*=photo],a[href*=/photos/]').forEach(function(a){"
-                + "var im=a.querySelector('img');if(im)add(im.currentSrc||im.src,im);});"
                 + "var buttons=Array.from(root.querySelectorAll('button,[role=button]'));"
                 + "var next=buttons.find(function(b){var t=((b.getAttribute('aria-label')||'')+' '+"
                 + "(b.getAttribute('title')||'')+' '+(b.innerText||'')).toLowerCase();"
