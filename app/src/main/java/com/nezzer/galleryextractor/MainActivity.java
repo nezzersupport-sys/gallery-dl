@@ -588,10 +588,11 @@ public class MainActivity extends Activity {
 
                     // Add each accepted frame immediately; do not rebuild the
                     // entire grid or reload cover images for every update.
+                    final int visibleFrameCount = selectedCandidates.size();
                     runOnUiThread(() -> {
                         addVideoFrameThumbnail(candidate.file);
                         status.setText("جارٍ استخراج اللقطات المختلفة... "
-                            + selectedCandidates.size() + " لقطة");
+                            + visibleFrameCount + " لقطة");
                     });
                 }
 
