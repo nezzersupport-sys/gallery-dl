@@ -571,8 +571,13 @@ public class MainActivity extends Activity {
                 List<FrameCandidate> selectedCandidates = new ArrayList<>();
                 int sampledFrames = 0;
                 int rejectedSimilarFrames = 0;
+                boolean firstTenSecondsShown = false;
+                boolean incrementalDisplayStarted = false;
+                final long initialWindowMs = Math.min(10000L, durationMs);
+                // Sample the opening ten seconds densely, then use the adaptive
+                // interval for the remainder of the video.
                 for (long positionMs = 0; positionMs < durationMs;
-                        positionMs += sampleIntervalMs) {
+                        positionMs += (positionMs < initialWindowMs ? 1000L : sampleIntervalMs)) {
                     List<FrameCandidate> current = new ArrayList<>(1);
                     addVideoFrameCandidate(retriever, imageFolder, current, positionMs, 0);
                     if (current.isEmpty()) continue;
@@ -596,6 +601,26 @@ public class MainActivity extends Activity {
                     saveVideoFrameCandidate(candidate, imageFolder, 85);
                     selectedCandidates.add(candidate);
                     frames.add(candidate.file);
+
+                    // Once the first ten seconds have been scanned, publish that
+                    // opening batch immediately while the same worker continues
+                    // extracting the rest of the video.
+                    if (!firstTenSecondsShown && positionMs >= initialWindowMs) {
+                        firstTenSecondsShown = true;
+                        incrementalDisplayStarted = true;
+                        List<File> openingFrames = new ArrayList<>(frames);
+                        runOnUiThread(() -> {
+                            if (coverUrls != null && !coverUrls.isEmpty()) {
+                                showVideoMedia(coverUrls, openingFrames);
+                            } else {
+                                showLocalFrames(openingFrames);
+                            }
+                            status.setText("عُرضت لقطات أول 10 ثوانٍ. جارٍ إكمال استخراج بقية الفيديو...");
+                        });
+                    } else if (firstTenSecondsShown) {
+                        File readyFrame = candidate.file;
+                        runOnUiThread(() -> addVideoFrameThumbnail(readyFrame));
+                    }
                 }
 
                 // Include the exact final frame if it was not sampled by the interval.
@@ -634,19 +659,23 @@ public class MainActivity extends Activity {
                 videoDiagnostics.put("frames_sampled", sampledFrames);
                 videoDiagnostics.put("similar_or_near_frames_rejected", rejectedSimilarFrames);
                 videoDiagnostics.put("frames_selected", selectedCandidates.size());
+                videoDiagnostics.put("initial_display_window_ms", initialWindowMs);
+                videoDiagnostics.put("initial_frames_displayed_during_extraction", incrementalDisplayStarted);
                 if (frames.isEmpty()) {
                     throw new Exception("لم نعثر على لقطات واضحة ومختلفة داخل الفيديو.");
                 }
                 List<File> readyFrames = new ArrayList<>(frames);
                 runOnUiThread(() -> {
                     progress.setVisibility(View.GONE);
-                    status.setText("تم استخراج " + readyFrames.size()
-                        + " لقطات ذكية من الفيديو. صورة الغلاف واللقطات متاحة للإرسال إلى Nezzer.");
-                    if (coverUrls != null && !coverUrls.isEmpty()) {
-                        showVideoMedia(coverUrls, readyFrames);
-                    } else {
-                        showLocalFrames(readyFrames);
+                    if (!incrementalDisplayStarted) {
+                        if (coverUrls != null && !coverUrls.isEmpty()) {
+                            showVideoMedia(coverUrls, readyFrames);
+                        } else {
+                            showLocalFrames(readyFrames);
+                        }
                     }
+                    status.setText("اكتمل استخراج الفيديو: " + readyFrames.size()
+                        + " لقطة ذكية. جميع اللقطات متاحة للإرسال إلى Nezzer.");
                 });
             } catch (Exception e) {
                 for (File frame : frames) {
