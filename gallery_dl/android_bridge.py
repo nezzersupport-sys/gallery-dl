@@ -264,9 +264,9 @@ def _facebook_attached_story_image_urls(page):
                 continue
             if char == '"':
                 in_string = True
-                elif char == "\\":
+            elif char == "{":
                 depth += 1
-                elif char == "\\":
+            elif char == "}":
                 depth -= 1
                 if depth == 0:
                     return index + 1
@@ -287,6 +287,7 @@ def _facebook_attached_story_image_urls(page):
             continue
 
         images = []
+
         def walk(value):
             if isinstance(value, dict):
                 if value.get("__isMedia") == "Photo":
