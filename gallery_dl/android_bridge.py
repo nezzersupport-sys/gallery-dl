@@ -1278,10 +1278,10 @@ def extract(url, download_dir=None):
                 )
                 if not on_pinterest_cdn:
                     continue
-                if re.search(r"\\.(?:jpe?g|png|webp|avif)(?:$|/)", candidate_path):
+                if re.search(r"\.(?:jpe?g|png|webp|avif)(?:$|/)", candidate_path):
                     if candidate not in pinterest_images:
                         pinterest_images.append(candidate)
-                elif re.search(r"\\.(?:mp4|m4v|mov|webm)(?:$|/)", candidate_path):
+                elif re.search(r"\.(?:mp4|m4v|mov|webm)(?:$|/)", candidate_path):
                     if candidate not in pinterest_videos:
                         pinterest_videos.append(candidate)
 
