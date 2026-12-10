@@ -914,7 +914,7 @@ def extract(url, download_dir=None):
             import yt_dlp
             import os
             platform = ("youtube" if is_youtube_url else
-                        "instagram" if is_instagram_video_url else "tiktok")
+                        "instagram" if is_instagram_url else "tiktok")
             ydl_options = {
                 "quiet": True,
                 "no_warnings": True,
