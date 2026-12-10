@@ -429,6 +429,56 @@ def extract(url, download_dir=None):
         "stdout_lines": 0,
     }
 
+    # Pinterest short links need explicit bridge diagnostics. gallery-dl has its
+    # own pinit extractor, but its internal redirect is otherwise invisible here.
+    from urllib.parse import urlsplit, urlparse
+    pinterest_input = (urlsplit(url).hostname or "").lower() in ("pin.it", "www.pin.it")
+    if pinterest_input:
+        import re
+        short_code = urlsplit(url).path.strip("/").split("/", 1)[0]
+        diagnostics["pinterest_short_code"] = short_code
+        diagnostics["pinterest_redirect_url"] = ""
+        diagnostics["pinterest_pin_id"] = ""
+        diagnostics["extracted_image_count"] = 0
+        diagnostics["image_url_valid"] = False
+        pinterest_headers = {
+            "User-Agent": "Mozilla/5.0 (Linux; Android 15) AppleWebKit/537.36 Chrome/131.0.0.0 Mobile Safari/537.36",
+            "Accept": "text/html,application/xhtml+xml,application/json,*/*",
+        }
+        try:
+            redirect_api = "https://api.pinterest.com/url_shortener/{}/redirect/".format(short_code)
+            redirect_response = requests.get(
+                redirect_api, headers=pinterest_headers, timeout=12,
+                allow_redirects=False,
+            )
+            diagnostics["pinterest_redirect_http_status"] = redirect_response.status_code
+            location = redirect_response.headers.get("Location", "")
+            if location:
+                from urllib.parse import urljoin
+                location = urljoin(redirect_api, location)
+            redirect_response.close()
+            if not location:
+                short_response = requests.get(
+                    url, headers=pinterest_headers, timeout=15,
+                    allow_redirects=True,
+                )
+                location = short_response.url if short_response.url != url else ""
+                diagnostics["pinterest_shortlink_http_status"] = short_response.status_code
+                short_response.close()
+            if location:
+                diagnostics["pinterest_redirect_url"] = location.split("#", 1)[0]
+                pin_match = re.search(r"/pin/(\d+)", urlsplit(location).path)
+                if pin_match:
+                    diagnostics["pinterest_pin_id"] = pin_match.group(1)
+                    url = location
+                    diagnostics["resolved_url"] = url
+            else:
+                diagnostics["pinterest_redirect_error"] = "Pinterest short link did not expose a redirect target"
+        except Exception as pinterest_exc:
+            diagnostics["pinterest_redirect_error"] = "{}: {}".format(
+                type(pinterest_exc).__name__, str(pinterest_exc)[:180]
+            )
+
     # Resolve known short/share links before handing them to gallery-dl.
     # share.google is a Google redirect domain and is not itself an extractor.
     host = url.lower().split("/", 3)[2] if "://" in url else ""
@@ -1192,6 +1242,32 @@ def extract(url, download_dir=None):
             if value.startswith(("https://", "http://")) and value not in found:
                 found.append(value)
 
+        if pinterest_input:
+            # Only report image URLs that actually point at Pinterest's image CDN.
+            pinterest_images = []
+            for candidate in found:
+                parsed_candidate = urlparse(candidate)
+                candidate_host = (parsed_candidate.hostname or "").lower()
+                candidate_path = parsed_candidate.path.lower()
+                if (parsed_candidate.scheme in ("http", "https")
+                        and (candidate_host == "pinimg.com" or candidate_host.endswith(".pinimg.com"))
+                        and re.search(r"\.(?:jpe?g|png|webp|avif)(?:$|/)", candidate_path)):
+                    if candidate not in pinterest_images:
+                        pinterest_images.append(candidate)
+            diagnostics["stdout_sample"] = [
+                (line.strip()[:220] if not line.strip().startswith(("http://", "https://"))
+                 else "{}://{}{}".format(urlsplit(line.strip()).scheme,
+                                         urlsplit(line.strip()).netloc,
+                                         urlsplit(line.strip()).path)[:220])
+                for line in output_lines[:3]
+            ]
+            diagnostics["extracted_image_count"] = len(pinterest_images)
+            diagnostics["image_url_valid"] = bool(pinterest_images)
+            if pinterest_images:
+                diagnostics["extraction_method"] = "pinterest_pinimg_image_urls"
+                return _result(urls=pinterest_images, code=code, diagnostics=diagnostics)
+            diagnostics["pinterest_rejected_output_count"] = len(found)
+
         if not found:
             message = stderr.getvalue().strip() or (
                 "لم يُرجع gallery-dl روابط صور. قد تكون الصفحة محمية أو تتطلب تسجيل الدخول."
@@ -1212,6 +1288,17 @@ def extract(url, download_dir=None):
                     return _result(urls=fallback_images, diagnostics=diagnostics)
                 diagnostics["facebook_fallback_error"] = "No Facebook CDN image found in canonical post HTML"
             return _result(error=message, code=code, diagnostics=diagnostics)
+
+        if pinterest_input:
+            diagnostics["stdout_sample"] = [
+                (line.strip()[:220] if not line.strip().startswith(("http://", "https://"))
+                 else "{}://{}{}".format(urlsplit(line.strip()).scheme,
+                                         urlsplit(line.strip()).netloc,
+                                         urlsplit(line.strip()).path)[:220])
+                for line in output_lines[:3]
+            ]
+            diagnostics["extracted_image_count"] = 0
+            diagnostics["image_url_valid"] = False
 
         if is_tiktok:
             diagnostics["extraction_method"] = "tiktok_video_for_smart_frames"
