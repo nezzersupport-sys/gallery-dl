@@ -1003,13 +1003,13 @@ def extract(url, download_dir=None):
                         import re as _fb_re
                         from urllib.parse import urlparse as _urlparse
                         _group_post_match = _fb_re.search(
-                            r"/groups/(\\d+)/(?:permalink|posts)/(\\d+)",
+                            r"/groups/(\d+)/(?:permalink|posts)/(\d+)",
                             _urlparse(url).path,
                             _fb_re.I,
                         )
                         _photo_marker_pattern = _fb_re.compile(
-                            r'"__isMedia"\\s*:\\s*"Photo"|'
-                            r'"__typename"\\s*:\\s*"Photo"',
+                            r'"__isMedia"\s*:\s*"Photo"|'
+                            r'"__typename"\s*:\s*"Photo"',
                             _fb_re.I,
                         )
                         diagnostics["facebook_group_canonical_retry_attempted"] = False
