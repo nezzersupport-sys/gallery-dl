@@ -1104,28 +1104,6 @@ public class LensSearchActivity extends Activity {
         currentLensWindowRow = null;
         lensWindowCount = 0;
 
-        Button newSearch=new Button(this);
-        newSearch.setText("البحث عن صورة أخرى");
-        newSearch.setOnClickListener(v->{
-            batchSearchActive = false;
-            batchImages.clear();
-            for (LensJob job : new ArrayList<>(lensJobs)) {
-                releaseLensJobSession(job);
-                job.finished = true;
-            }
-            lensJobs.clear();
-            pendingSearchImage = null;
-            batchGeneration++;
-            lensAutoFinishStarted=true;
-            if(backgroundLensView!=null){backgroundLensView.stopLoading();backgroundLensView.destroy();backgroundLensView=null;}
-            mainView.setVisibility(View.VISIBLE);
-            if (mainView.getParent() instanceof android.view.ViewGroup) {
-                ((android.view.ViewGroup) mainView.getParent()).removeView(mainView);
-            }
-            setContentView(mainView);
-        });
-        galleryPanel.addView(newSearch,new LinearLayout.LayoutParams(-1,-2));
-
         productPanel=new LinearLayout(this);
         productPanel.setOrientation(LinearLayout.VERTICAL);
         productPanel.setVisibility(View.GONE);
