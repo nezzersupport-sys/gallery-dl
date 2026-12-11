@@ -859,8 +859,6 @@ public class LensSearchActivity extends Activity {
         progress.setVisibility(View.GONE);
         choose.setEnabled(true);
         revealProductGallery();
-        if (galleryStatus != null)
-            galleryStatus.setText("اكتمل البحث في " + batchImages.size() + " صورة — النتائج: " + galleryCardCount);
         status.setText("اكتمل البحث في جميع الصور.");
     }
 
