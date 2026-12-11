@@ -1,6 +1,7 @@
 package com.nezzer.galleryextractor;
 
 import android.app.Activity;
+import android.content.Intent;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.graphics.Color;
@@ -145,6 +146,9 @@ public class MainActivity extends Activity {
     private ProgressBar progress;
     private GridLayout grid;
     private Button copyReportButton;
+    private Button searchAllButton;
+    private final ArrayList<String> currentSearchImageUrls = new ArrayList<>();
+    private final ArrayList<File> currentSearchLocalImages = new ArrayList<>();
     private String lastReport = "";
 
     @Override protected void onCreate(Bundle state) {
@@ -222,6 +226,12 @@ public class MainActivity extends Activity {
         });
         page.addView(copyReportButton, new LinearLayout.LayoutParams(-1, dp(48)));
 
+        searchAllButton = new Button(this);
+        searchAllButton.setText("البحث بكل الصور في Google Lens");
+        searchAllButton.setVisibility(View.GONE);
+        searchAllButton.setOnClickListener(v -> launchAllImagesInLens());
+        page.addView(searchAllButton, new LinearLayout.LayoutParams(-1, dp(50)));
+
         grid = new GridLayout(this);
         grid.setColumnCount(3);
         grid.setUseDefaultMargins(true);
@@ -251,6 +261,9 @@ public class MainActivity extends Activity {
         lastReport = "";
         copyReportButton.setVisibility(View.GONE);
         grid.removeAllViews();
+        currentSearchImageUrls.clear();
+        currentSearchLocalImages.clear();
+        searchAllButton.setVisibility(View.GONE);
         progress.setVisibility(View.VISIBLE);
 
         // Instagram photo posts must bypass gallery-dl/direct HTTP extraction.
@@ -902,6 +915,10 @@ public class MainActivity extends Activity {
         final long generation = searchGeneration;
         if (!isCurrentSearch(generation)) return;
         grid.removeAllViews();
+        currentSearchImageUrls.clear();
+        if (urls != null) currentSearchImageUrls.addAll(urls);
+        currentSearchLocalImages.clear();
+        searchAllButton.setVisibility(currentSearchImageUrls.isEmpty() ? View.GONE : View.VISIBLE);
         for (String imageUrl : urls) {
             ImageView image = new ImageView(this);
             image.setBackgroundColor(Color.rgb(230, 233, 239));
@@ -1378,6 +1395,12 @@ public class MainActivity extends Activity {
         final long generation = searchGeneration;
         if (!isCurrentSearch(generation)) return;
         grid.removeAllViews();
+        currentSearchImageUrls.clear();
+        if (coverUrls != null) currentSearchImageUrls.addAll(coverUrls);
+        currentSearchLocalImages.clear();
+        if (frames != null) currentSearchLocalImages.addAll(frames);
+        searchAllButton.setVisibility(currentSearchImageUrls.isEmpty() && currentSearchLocalImages.isEmpty()
+                ? View.GONE : View.VISIBLE);
         for (String imageUrl : coverUrls) {
             ImageView image = new ImageView(this);
             image.setBackgroundColor(Color.rgb(230, 233, 239));
@@ -1414,6 +1437,10 @@ public class MainActivity extends Activity {
     private void showLocalFrames(List<File> frames) {
         if (!isCurrentSearch(searchGeneration)) return;
         grid.removeAllViews();
+        currentSearchImageUrls.clear();
+        currentSearchLocalImages.clear();
+        if (frames != null) currentSearchLocalImages.addAll(frames);
+        searchAllButton.setVisibility(currentSearchLocalImages.isEmpty() ? View.GONE : View.VISIBLE);
         for (File frame : frames) {
             ImageView image = new ImageView(this);
             image.setBackgroundColor(Color.rgb(230, 233, 239));
@@ -1629,19 +1656,114 @@ public class MainActivity extends Activity {
     }
 
     private void sendToNezzer(Uri uri) {
-        android.content.Intent intent = new android.content.Intent(android.content.Intent.ACTION_SEND);
+        Intent intent = new Intent(this, LensSearchActivity.class);
+        intent.setAction(Intent.ACTION_SEND);
         intent.setType("image/*");
-        intent.putExtra(android.content.Intent.EXTRA_STREAM, uri);
-        intent.addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION);
-        intent.setPackage("com.cookiegames.smartcookie");
-        try {
-            startActivity(intent);
-            status.setText("تم فتح Nezzer بالصورة المختارة.");
-        } catch (Exception missing) {
-            intent.setPackage(null);
-            startActivity(android.content.Intent.createChooser(intent, "إرسال الصورة"));
-            status.setText("اختر Nezzer من قائمة المشاركة.");
-        }
+        intent.putExtra(Intent.EXTRA_STREAM, uri);
+        intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        startActivity(intent);
+        status.setText("تم إرسال الصورة إلى البحث.");
+    }
+
+    private void launchAllImagesInLens() {
+        final long generation = searchGeneration;
+        ArrayList<String> urls = new ArrayList<>(currentSearchImageUrls);
+        ArrayList<File> localFiles = new ArrayList<>(currentSearchLocalImages);
+        if (urls.isEmpty() && localFiles.isEmpty()) return;
+        searchAllButton.setEnabled(false);
+        status.setText("جارٍ تجهيز الصور للبحث...");
+        submitSearchTask(generation, () -> {
+            ArrayList<Uri> readyUris = new ArrayList<>();
+            File shareDir = new File(getCacheDir(), "images");
+            if (!shareDir.exists() && !shareDir.mkdirs()) {
+                throw new IllegalStateException("تعذر إنشاء مجلد الصور المؤقت.");
+            }
+            int limit = 10;
+            int index = 0;
+            try {
+                for (String address : urls) {
+                    requireCurrentSearch(generation);
+                    if (index >= limit) break;
+                    HttpURLConnection connection = null;
+                    try {
+                        connection = (HttpURLConnection) new URL(address).openConnection();
+                        activeConnections.add(connection);
+                        connection.setConnectTimeout(15000);
+                        connection.setReadTimeout(25000);
+                        connection.setRequestProperty("User-Agent",
+                            "Mozilla/5.0 (Linux; Android 15) AppleWebKit/537.36 Chrome/125 Mobile Safari/537.36");
+                        connection.connect();
+                        requireCurrentSearch(generation);
+                        String type = connection.getContentType();
+                        String extension = type != null && type.toLowerCase(java.util.Locale.ROOT).contains("png")
+                            ? ".png" : ".jpg";
+                        File target = new File(shareDir, "lens-batch-" + generation + "-" + index + extension);
+                        try (InputStream input = connection.getInputStream();
+                             FileOutputStream output = new FileOutputStream(target)) {
+                            byte[] buffer = new byte[16384];
+                            int count;
+                            while ((count = input.read(buffer)) != -1) {
+                                requireCurrentSearch(generation);
+                                output.write(buffer, 0, count);
+                            }
+                        }
+                        readyUris.add(FileProvider.getUriForFile(
+                            this, getPackageName() + ".provider", target));
+                        index++;
+                    } catch (Exception downloadError) {
+                        if (connection != null) {
+                            // Continue with the remaining images if one URL is unavailable.
+                        }
+                    } finally {
+                        if (connection != null) {
+                            activeConnections.remove(connection);
+                            connection.disconnect();
+                        }
+                    }
+                }
+                for (File source : localFiles) {
+                    requireCurrentSearch(generation);
+                    if (index >= limit) break;
+                    if (source == null || !source.isFile()) continue;
+                    File target = new File(shareDir,
+                        "lens-batch-" + generation + "-" + index + ".jpg");
+                    if (!source.getCanonicalFile().equals(target.getCanonicalFile())) {
+                        try (InputStream input = new FileInputStream(source);
+                             FileOutputStream output = new FileOutputStream(target)) {
+                            byte[] buffer = new byte[16384];
+                            int count;
+                            while ((count = input.read(buffer)) != -1) {
+                                requireCurrentSearch(generation);
+                                output.write(buffer, 0, count);
+                            }
+                        }
+                    }
+                    readyUris.add(FileProvider.getUriForFile(
+                        this, getPackageName() + ".provider", target));
+                    index++;
+                }
+                if (readyUris.isEmpty()) throw new IllegalStateException("لم نتمكن من تجهيز أي صورة.");
+                ArrayList<Uri> finalUris = readyUris;
+                runOnUiThread(() -> {
+                    if (!isCurrentSearch(generation)) return;
+                    Intent intent = new Intent(this, LensSearchActivity.class);
+                    intent.setAction(Intent.ACTION_SEND_MULTIPLE);
+                    intent.setType("image/*");
+                    intent.putParcelableArrayListExtra(Intent.EXTRA_STREAM, finalUris);
+                    intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                    startActivity(intent);
+                    status.setText("تم إرسال " + finalUris.size() + " صورة إلى البحث.");
+                    searchAllButton.setEnabled(true);
+                });
+            } catch (Exception e) {
+                runOnUiThread(() -> {
+                    if (isCurrentSearch(generation)) {
+                        status.setText("تعذر تجهيز الصور: " + e.getMessage());
+                        searchAllButton.setEnabled(true);
+                    }
+                });
+            }
+        });
     }
 
     @Override protected void onDestroy() {
