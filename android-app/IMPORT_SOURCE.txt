@@ -1,0 +1,1 @@
+Android application source copied from nezzersupport-sys/FOTT main at commit a79fde808aeaf8a0055f1ffd4784e84f20cc86cd (workflow run 48770569758).
