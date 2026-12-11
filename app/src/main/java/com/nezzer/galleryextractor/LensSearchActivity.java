@@ -1087,7 +1087,7 @@ public class LensSearchActivity extends Activity {
         choose.setVisibility(View.GONE);
         progress.setVisibility(View.GONE);
         status.setVisibility(View.GONE);
-        root.setPadding(dp(8), dp(4), dp(8), dp(2));
+        resultsRoot.setPadding(dp(8), dp(4), dp(8), dp(2));
 
         // Visible monitor for the real, independent Google Lens WebViews.
         lensWindowsPanel = new LinearLayout(this);
