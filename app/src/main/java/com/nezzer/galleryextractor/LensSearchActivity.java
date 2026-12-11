@@ -54,6 +54,8 @@ public class LensSearchActivity extends Activity {
     private final ExecutorService worker = Executors.newCachedThreadPool();
     private final ExecutorService imageLoader = Executors.newFixedThreadPool(2);
     private TextView status;
+    private TextView intro;
+    private TextView searchTitle;
     private Button choose;
     private ProgressBar progress;
     private Uri selectedImage;
@@ -179,14 +181,14 @@ public class LensSearchActivity extends Activity {
         root.setGravity(Gravity.CENTER_HORIZONTAL);
         root.setBackgroundColor(0xFFF7F8FA);
 
-        TextView title = new TextView(this);
-        title.setText("Nezzer Image Search");
-        title.setTextSize(25);
-        title.setTypeface(null, Typeface.BOLD);
-        title.setTextColor(0xFF172033);
-        root.addView(title);
+        searchTitle = new TextView(this);
+        searchTitle.setText("Nezzer Image Search");
+        searchTitle.setTextSize(22);
+        searchTitle.setTypeface(null, Typeface.BOLD);
+        searchTitle.setTextColor(0xFF172033);
+        root.addView(searchTitle);
 
-        TextView intro = new TextView(this);
+        intro = new TextView(this);
         intro.setText("استقبل الصور المستخرجة وابحث عنها مباشرة باستخدام Google Lens.");
         intro.setTextSize(16);
         intro.setTextColor(0xFF465064);
@@ -1079,20 +1081,21 @@ public class LensSearchActivity extends Activity {
         scroll.addView(galleryGrid,new ScrollView.LayoutParams(-1,-2));
         galleryPanel.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
 
+        // The results screen keeps only the app title above the Lens windows.
+        // The initial picker controls remain available on the home screen.
+        intro.setVisibility(View.GONE);
+        choose.setVisibility(View.GONE);
+        progress.setVisibility(View.GONE);
+        status.setVisibility(View.GONE);
+        root.setPadding(dp(8), dp(4), dp(8), dp(2));
+
         // Visible monitor for the real, independent Google Lens WebViews.
         lensWindowsPanel = new LinearLayout(this);
         lensWindowsPanel.setOrientation(LinearLayout.VERTICAL);
         lensWindowsPanel.setPadding(dp(5), dp(4), dp(5), dp(4));
-        TextView lensWindowsHeading = new TextView(this);
-        lensWindowsHeading.setText("20 متصفحًا مستقلًا — صورة واحدة لكل متصفح (20 نافذة بحث متزامنة)");
-        lensWindowsHeading.setTextSize(15);
-        lensWindowsHeading.setTypeface(null, Typeface.BOLD);
-        lensWindowsHeading.setTextColor(0xFF172033);
-        lensWindowsPanel.addView(lensWindowsHeading, new LinearLayout.LayoutParams(-1, -2));
-        lensWindowsStatus = new TextView(this);
-        lensWindowsStatus.setTextSize(12);
-        lensWindowsStatus.setTextColor(0xFF596579);
-        lensWindowsPanel.addView(lensWindowsStatus, new LinearLayout.LayoutParams(-1, -2));
+        // No explanatory labels or counters here: the actual Lens windows
+        // move directly beneath the single Nezzer Image Search title.
+        lensWindowsStatus = null;
         ScrollView lensWindowsScroll = new ScrollView(this);
         lensWindowsGrid = new LinearLayout(this);
         lensWindowsGrid.setOrientation(LinearLayout.VERTICAL);
@@ -1135,11 +1138,11 @@ public class LensSearchActivity extends Activity {
         if (mainView.getParent() instanceof android.view.ViewGroup) {
             ((android.view.ViewGroup) mainView.getParent()).removeView(mainView);
         }
-        // Keep the six visible Lens browser windows as the primary workspace.
-        // The unified product gallery remains visible in a smaller lower panel.
-        resultsRoot.addView(mainView,new LinearLayout.LayoutParams(-1,0,0.12f));
-        resultsRoot.addView(lensWindowsPanel,new LinearLayout.LayoutParams(-1,0,0.65f));
-        resultsRoot.addView(galleryPanel,new LinearLayout.LayoutParams(-1,0,2.50f));
+        // Keep only the app title at the top; let the Lens windows take
+        // the space previously occupied by explanatory text and counters.
+        resultsRoot.addView(mainView,new LinearLayout.LayoutParams(-1,dp(38)));
+        resultsRoot.addView(lensWindowsPanel,new LinearLayout.LayoutParams(-1,0,1.35f));
+        resultsRoot.addView(galleryPanel,new LinearLayout.LayoutParams(-1,0,1.65f));
         resultsRoot.addView(productPanel,new LinearLayout.LayoutParams(-1,0,1));
         setContentView(resultsRoot);
     }
