@@ -2061,134 +2061,64 @@ def extract(url, download_dir=None):
             diagnostics["pinterest_hls_candidate_count"] = len(hls_candidates)
             if hls_candidates and download_dir:
                 try:
-                    from urllib.parse import urljoin
+                    import yt_dlp
                     os.makedirs(download_dir, exist_ok=True)
-                    hls_headers = {
-                        "Referer": "https://www.pinterest.com/",
-                        "User-Agent": "Mozilla/5.0 (Linux; Android 15) AppleWebKit/537.36 Chrome/131.0.0.0 Mobile Safari/537.36",
+                    hls_options = {
+                        "quiet": True,
+                        "no_warnings": True,
+                        "noplaylist": True,
+                        "format": "best",
+                        "outtmpl": os.path.join(download_dir, "pinterest-%(id)s.%(ext)s"),
+                        "overwrites": True,
+                        "continuedl": False,
+                        "nopart": True,
+                        "hls_prefer_native": True,
+                        "http_headers": {
+                            "Referer": "https://www.pinterest.com/",
+                            "User-Agent": "Mozilla/5.0 (Linux; Android 15) AppleWebKit/537.36 Chrome/131.0.0.0 Mobile Safari/537.36",
+                        },
+                        "socket_timeout": 30,
+                        "retries": 2,
+                        "fragment_retries": 3,
                     }
                     last_hls_error = None
-                    hls_total_retries = 0
-
-                    def _pinterest_hls_fetch_bytes(resource_url, timeout=30, retries=4):
-                        # Pinterest CDN may close a long response mid-transfer.
-                        # Stream in bounded chunks and retry the whole resource;
-                        # never leave a partially downloaded segment in the output.
-                        last_error = None
-                        for fetch_attempt in range(retries):
-                            response = None
-                            try:
-                                response = requests.get(
-                                    resource_url, headers=hls_headers, timeout=timeout,
-                                    stream=True
-                                )
-                                response.raise_for_status()
-                                chunks = bytearray()
-                                for chunk in response.iter_content(chunk_size=256 * 1024):
-                                    if chunk:
-                                        chunks.extend(chunk)
-                                if not chunks:
-                                    raise RuntimeError("Pinterest HLS resource was empty")
-                                return bytes(chunks), (response.url or resource_url), fetch_attempt
-                            except Exception as fetch_error:
-                                last_error = fetch_error
-                                if fetch_attempt + 1 < retries:
-                                    import time
-                                    time.sleep(0.4 * (fetch_attempt + 1))
-                            finally:
-                                if response is not None:
-                                    response.close()
-                        raise last_error or RuntimeError("Pinterest HLS resource download failed")
-
-                    for hls_index, hls_url in enumerate(hls_candidates):
-                        hls_path = ""
+                    for hls_url in hls_candidates:
                         try:
-                            playlist_data, playlist_url, retries_used = _pinterest_hls_fetch_bytes(
-                                hls_url, timeout=35
-                            )
-                            hls_total_retries += retries_used
-                            playlist_text = playlist_data.decode("utf-8", errors="replace")
-
-                            # Resolve master playlists to their highest-bandwidth variant.
-                            if "#EXT-X-STREAM-INF" in playlist_text:
-                                lines = [line.strip() for line in playlist_text.splitlines()]
-                                variants = []
-                                for line_index, line in enumerate(lines):
-                                    if line.startswith("#EXT-X-STREAM-INF:"):
-                                        bandwidth_match = re.search(r"(?:AVERAGE-)?BANDWIDTH=(\d+)", line)
-                                        next_uri = next(
-                                            (item for item in lines[line_index + 1:]
-                                             if item and not item.startswith("#")),
-                                            ""
-                                        )
-                                        if next_uri:
-                                            variants.append((
-                                                int(bandwidth_match.group(1)) if bandwidth_match else 0,
-                                                urljoin(playlist_url, next_uri)
-                                            ))
-                                if not variants:
-                                    raise RuntimeError("HLS master playlist contains no variants")
-                                hls_url = max(variants, key=lambda item: item[0])[1]
-                                playlist_data, playlist_url, retries_used = _pinterest_hls_fetch_bytes(
-                                    hls_url, timeout=35
-                                )
-                                hls_total_retries += retries_used
-                                playlist_text = playlist_data.decode("utf-8", errors="replace")
-
-                            if "#EXTM3U" not in playlist_text:
-                                raise RuntimeError("Pinterest returned an invalid HLS playlist")
-
-                            if re.search(r"#EXT-X-KEY:.*METHOD=(?!NONE)", playlist_text):
-                                raise RuntimeError("Encrypted HLS playlist is not supported by the Android downloader")
-
-                            segment_urls = [
-                                urljoin(playlist_url, line.strip())
-                                for line in playlist_text.splitlines()
-                                if line.strip() and not line.strip().startswith("#")
-                            ]
-                            map_match = re.search(r'#EXT-X-MAP:.*?URI="([^"]+)"', playlist_text)
-                            init_url = urljoin(playlist_url, map_match.group(1)) if map_match else ""
-                            if not segment_urls:
-                                raise RuntimeError("HLS playlist contains no media segments")
-                            if len(segment_urls) > 1000:
-                                raise RuntimeError("HLS playlist has too many media segments")
-
-                            extension = ".mp4" if init_url else ".ts"
-                            hls_path = os.path.join(
-                                download_dir, "pinterest-hls-{}{}".format(hls_index, extension)
-                            )
-                            total_bytes = 0
-                            with open(hls_path, "wb") as output_file:
-                                if init_url:
-                                    init_data, _, retries_used = _pinterest_hls_fetch_bytes(
-                                        init_url, timeout=40
-                                    )
-                                    hls_total_retries += retries_used
-                                    output_file.write(init_data)
-                                    total_bytes += len(init_data)
-
-                                # Download sequentially in playlist order. This is more
-                                # reliable on mobile networks and prevents concurrent
-                                # CDN connections from being cut off.
-                                for segment_index, segment_url in enumerate(segment_urls):
-                                    segment_data, _, retries_used = _pinterest_hls_fetch_bytes(
-                                        segment_url, timeout=40
-                                    )
-                                    hls_total_retries += retries_used
-                                    output_file.write(segment_data)
-                                    total_bytes += len(segment_data)
-
-                            if total_bytes >= 1024:
-                                diagnostics["extraction_method"] = "pinterest_hls_segment_download"
-                                diagnostics["pinterest_hls_downloaded_bytes"] = total_bytes
-                                diagnostics["pinterest_hls_segment_count"] = len(segment_urls)
-                                diagnostics["pinterest_hls_retry_count"] = hls_total_retries
-                                diagnostics["pinterest_hls_file_ext"] = extension
+                            with yt_dlp.YoutubeDL(hls_options) as ydl:
+                                hls_info = ydl.extract_info(hls_url, download=True)
+                                hls_path = ""
+                                for requested in hls_info.get("requested_downloads") or []:
+                                    requested_path = requested.get("filepath") or requested.get("_filename")
+                                    if requested_path and os.path.isfile(requested_path):
+                                        hls_path = requested_path
+                                        break
+                                if not hls_path:
+                                    prepared_path = ydl.prepare_filename(hls_info)
+                                    if os.path.isfile(prepared_path):
+                                        hls_path = prepared_path
+                            if hls_path and os.path.getsize(hls_path) >= 1024:
+                                diagnostics["extraction_method"] = "pinterest_hls_yt_dlp_native_download"
+                                diagnostics["pinterest_hls_downloaded_bytes"] = os.path.getsize(hls_path)
+                                diagnostics["pinterest_hls_file_ext"] = os.path.splitext(hls_path)[1].lower()
                                 diagnostics["extracted_image_count"] = len(pinterest_images)
                                 diagnostics["image_url_valid"] = bool(pinterest_images)
                                 diagnostics["extracted_video_count"] = 1
                                 diagnostics["video_url_valid"] = True
-                                diagnostics["stdout_sample"] = [
+                                diagnostics["stdout_sample"] = [line.strip()[:220] for line in output_lines[:5]]
+                                return _result(
+                                    urls=pinterest_images,
+                                    video_file=hls_path,
+                                    code=code,
+                                    diagnostics=diagnostics,
+                                )
+                            last_hls_error = "yt-dlp did not create a valid local HLS video file"
+                        except Exception as hls_error:
+                            last_hls_error = "{}: {}".format(
+                                type(hls_error).__name__, str(hls_error)[:180]
+                            )
+                    diagnostics["pinterest_hls_error"] = last_hls_error or "HLS download failed"
+
+            diagnostics["stdout_sample"] = [
                                     line.strip()[:220] for line in output_lines[:5]
                                 ]
                                 return _result(
