@@ -1040,8 +1040,10 @@ public class LensSearchActivity extends Activity {
         if (galleryStatus != null) {
             int total = displayedProductKeys.size();
             galleryCardCount = total;
-            galleryStatus.setText("إجمالي النتائج: " + total
-                    + " — عمليات البحث: " + lensJobs.size());
+            galleryStatus.setText("Total results: " + total
+                    + " - Searches: " + lensJobs.size());
+            galleryStatus.setTextDirection(View.TEXT_DIRECTION_LTR);
+            galleryStatus.setGravity(Gravity.START);
         }
     }
 
@@ -1066,18 +1068,22 @@ public class LensSearchActivity extends Activity {
         galleryPanel.setOrientation(LinearLayout.VERTICAL);
         galleryPanel.setVisibility(View.GONE);
         galleryPanel.setBackgroundColor(0xFFF5F6F8);
-        galleryPanel.setPadding(dp(3), dp(12), dp(3), dp(12));
+        galleryPanel.setPadding(dp(18), dp(24), dp(18), dp(12));
         TextView heading = new TextView(this);
-        heading.setText("نتائج المنتجات");
-        heading.setTextSize(21);
-        heading.setTypeface(null, Typeface.BOLD);
-        heading.setTextColor(0xFF172033);
+        heading.setText("Product Results");
+        heading.setTextSize(23);
+        heading.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        heading.setTextColor(0xFF1C263A);
+        heading.setTextDirection(View.TEXT_DIRECTION_LTR);
+        heading.setGravity(Gravity.START);
         galleryPanel.addView(heading, new LinearLayout.LayoutParams(-1,-2));
         galleryStatus = new TextView(this);
         updateGalleryStatusCounter();
-        galleryStatus.setTextSize(13);
-        galleryStatus.setTextColor(0xFF596579);
-        galleryStatus.setPadding(0,dp(6),0,dp(10));
+        galleryStatus.setTextSize(14);
+        galleryStatus.setTextColor(Color.DKGRAY);
+        galleryStatus.setTextDirection(View.TEXT_DIRECTION_LTR);
+        galleryStatus.setGravity(Gravity.START);
+        galleryStatus.setPadding(0,dp(7),0,dp(16));
         galleryPanel.addView(galleryStatus,new LinearLayout.LayoutParams(-1,-2));
         ScrollView scroll=new ScrollView(this);
         galleryGrid=new LinearLayout(this);
