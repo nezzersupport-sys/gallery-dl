@@ -836,12 +836,8 @@ public class LensSearchActivity extends Activity {
         scheduleCardWaveDrain(job.generation);
         updateLensWindowStatus();
         openPendingLensResultPages();
-        if (error != null && galleryStatus != null)
-            galleryStatus.setText("انتهى بحث " + (job.index + 1) + " مع تعذر جزئي: " + error);
         int finished = 0;
         for (LensJob item : lensJobs) if (item.finished) finished++;
-        if (galleryStatus != null && finished < lensJobs.size())
-            galleryStatus.setText("اكتمل " + finished + " من " + lensJobs.size() + " بحث — النتائج: " + galleryCardCount);
         // Finish only after all twenty browser workers have dispatched every image.
         maybeFinishBatchSearch();
     }
@@ -859,6 +855,7 @@ public class LensSearchActivity extends Activity {
         progress.setVisibility(View.GONE);
         choose.setEnabled(true);
         revealProductGallery();
+        updateGalleryStatusCounter();
         status.setText("اكتمل البحث في جميع الصور.");
     }
 
