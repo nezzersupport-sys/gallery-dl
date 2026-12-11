@@ -1824,10 +1824,28 @@ def extract(url, download_dir=None):
                     })
                     # Only retry format/client negotiation failures. Do not
                     # repeat downloads for unrelated network or access errors.
-                    if ("requested format is not available" not in error_text
-                            and "no video formats found" not in error_text
-                            and "format is not available" not in error_text
-                            and "no formats found" not in error_text):
+                    # YouTube sometimes returns a transient "page needs to be
+                    # reloaded" response for one player client. Treat it as a
+                    # client-negotiation failure and continue through the remaining
+                    # independent clients instead of aborting after the default one.
+                    retryable_youtube_errors = (
+                        "requested format is not available",
+                        "no video formats found",
+                        "format is not available",
+                        "no formats found",
+                        "page needs to be reloaded",
+                        "please reload",
+                        "reload the page",
+                        "player response",
+                        "unable to extract",
+                    )
+                    if not (is_youtube_url and any(
+                            marker in error_text for marker in retryable_youtube_errors
+                    )) and not (
+                            "requested format is not available" in error_text
+                            or "no video formats found" in error_text
+                            or "format is not available" in error_text
+                            or "no formats found" in error_text):
                         raise
             if is_youtube_url:
                 diagnostics["yt_dlp_player_client_attempts"] = ytdlp_attempt_diagnostics
