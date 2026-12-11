@@ -183,11 +183,9 @@ public class LensSearchActivity extends Activity {
 
         searchTitle = new TextView(this);
         searchTitle.setText("Nezzer Image Search");
-        searchTitle.setTextSize(22);
-        searchTitle.setTypeface(null, Typeface.BOLD);
+        searchTitle.setTextSize(23);
+        searchTitle.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
         searchTitle.setTextColor(0xFF172033);
-        // Lower the title itself slightly without moving the browser panel or changing its height.
-        searchTitle.setTranslationY(dp(5));
         root.addView(searchTitle);
 
         intro = new TextView(this);
@@ -1089,7 +1087,9 @@ public class LensSearchActivity extends Activity {
         choose.setVisibility(View.GONE);
         progress.setVisibility(View.GONE);
         status.setVisibility(View.GONE);
-        resultsRoot.setPadding(dp(8), dp(4), dp(8), dp(2));
+        // Match the Nezzer Link Images header: 18dp horizontal inset and
+        // 24dp top inset, with the title aligned to the top/start of the page.
+        resultsRoot.setPadding(dp(8), 0, dp(8), dp(2));
 
         // Visible monitor for the real, independent Google Lens WebViews.
         lensWindowsPanel = new LinearLayout(this);
@@ -1140,10 +1140,11 @@ public class LensSearchActivity extends Activity {
         if (mainView.getParent() instanceof android.view.ViewGroup) {
             ((android.view.ViewGroup) mainView.getParent()).removeView(mainView);
         }
-        // Keep only the app title at the top; give it enough vertical room
-        // and a small top inset so the full title remains visible.
-        mainView.setPadding(dp(12), dp(4), dp(12), 0);
-        resultsRoot.addView(mainView,new LinearLayout.LayoutParams(-1,dp(48)));
+        // Use the same title placement as MainActivity's "Nezzer Link Images":
+        // page padding 18dp/24dp, start alignment, and the same 23sp bold title.
+        mainView.setGravity(Gravity.TOP | Gravity.START);
+        mainView.setPadding(dp(18), dp(24), dp(18), 0);
+        resultsRoot.addView(mainView,new LinearLayout.LayoutParams(-1,dp(56)));
         resultsRoot.addView(lensWindowsPanel,new LinearLayout.LayoutParams(-1,0,1.35f));
         resultsRoot.addView(galleryPanel,new LinearLayout.LayoutParams(-1,0,1.65f));
         resultsRoot.addView(productPanel,new LinearLayout.LayoutParams(-1,0,1));
