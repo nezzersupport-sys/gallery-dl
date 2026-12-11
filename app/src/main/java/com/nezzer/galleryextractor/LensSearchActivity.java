@@ -1255,10 +1255,11 @@ public class LensSearchActivity extends Activity {
 
         resultsOverlayRoot.post(() -> {
             if (galleryPanel == null || resultsOverlayRoot == null) return;
-            int fullHeight = resultsOverlayRoot.getHeight();
-            if (fullHeight <= 0) fullHeight = getResources().getDisplayMetrics().heightPixels;
-            int initialHeight = Math.max(dp(1), (int)(fullHeight * 0.55f));
-            initialHeight = Math.min(initialHeight, fullHeight);
+            int measuredHeight = resultsOverlayRoot.getHeight();
+            final int fullHeight = measuredHeight > 0
+                    ? measuredHeight : getResources().getDisplayMetrics().heightPixels;
+            final int initialHeight = Math.min(
+                    Math.max(dp(1), (int)(fullHeight * 0.55f)), fullHeight);
             FrameLayout.LayoutParams params =
                     (FrameLayout.LayoutParams) galleryPanel.getLayoutParams();
             params.height = initialHeight;
@@ -1269,8 +1270,9 @@ public class LensSearchActivity extends Activity {
             galleryExpandRunnable = () -> {
                 if (galleryPanel == null || resultsOverlayRoot == null
                         || galleryPanel.getVisibility() != View.VISIBLE) return;
-                int targetHeight = resultsOverlayRoot.getHeight();
-                if (targetHeight <= 0) targetHeight = fullHeight;
+                int measuredTargetHeight = resultsOverlayRoot.getHeight();
+                final int targetHeight = measuredTargetHeight > 0
+                        ? measuredTargetHeight : fullHeight;
                 android.animation.ValueAnimator animator =
                         android.animation.ValueAnimator.ofInt(initialHeight, targetHeight);
                 animator.setDuration(1300L);
