@@ -26,7 +26,7 @@ jobs:
           npx playwright install --with-deps chromium
       - name: Open Pinterest URL in real Chromium
         env:
-          TEST_URLS: https://pin.it/5cv596UhF
+          TEST_URLS: https://www.pinterest.com/pin/25543922885493081/
         run: node scripts/facebook-browser-probe.mjs
       - name: Upload browser evidence
         if: always()
