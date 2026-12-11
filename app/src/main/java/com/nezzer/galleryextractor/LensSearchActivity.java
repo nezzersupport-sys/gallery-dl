@@ -1080,7 +1080,7 @@ public class LensSearchActivity extends Activity {
         galleryStatus = new TextView(this);
         updateGalleryStatusCounter();
         galleryStatus.setTextSize(14);
-        galleryStatus.setTextColor(Color.DKGRAY);
+        galleryStatus.setTextColor(0xFF444444);
         galleryStatus.setTextDirection(View.TEXT_DIRECTION_LTR);
         galleryStatus.setGravity(Gravity.START);
         galleryStatus.setPadding(0,dp(7),0,dp(16));
