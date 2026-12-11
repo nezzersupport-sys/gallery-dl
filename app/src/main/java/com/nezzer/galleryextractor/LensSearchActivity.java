@@ -186,6 +186,8 @@ public class LensSearchActivity extends Activity {
         searchTitle.setTextSize(22);
         searchTitle.setTypeface(null, Typeface.BOLD);
         searchTitle.setTextColor(0xFF172033);
+        // Lower the title itself slightly without moving the browser panel or changing its height.
+        searchTitle.setTranslationY(dp(5));
         root.addView(searchTitle);
 
         intro = new TextView(this);
