@@ -1724,6 +1724,12 @@ public class MainActivity extends Activity {
         ArrayList<String> urls = new ArrayList<>(currentSearchImageUrls);
         ArrayList<File> localFiles = new ArrayList<>(currentSearchLocalImages);
         if (urls.isEmpty() && localFiles.isEmpty()) return;
+
+        // Randomize extracted candidates before applying the ten-image upload cap.
+        // This prevents Google Lens from always receiving only the first images.
+        Collections.shuffle(urls);
+        Collections.shuffle(localFiles);
+
         searchAllButton.setEnabled(false);
         status.setText("جارٍ تجهيز الصور للبحث...");
         submitSearchTask(generation, () -> {
