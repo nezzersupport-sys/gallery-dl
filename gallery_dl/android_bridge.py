@@ -1777,35 +1777,60 @@ def extract(url, download_dir=None):
                     "continuedl": False,
                     "nopart": True,
                 })
-            # YouTube may expose different playable formats depending on the
-            # player client. Try the normal extractor first, then retry with
-            # alternate clients and progressively broader format selectors.
-            attempts = [
-                ({}, ydl_options["format"]),
-                ({"youtube": {"player_client": ["android", "web_safari"]}}, "best[acodec!=none]/best"),
-                ({"youtube": {"player_client": ["android"]}}, "best"),
-            ]
+            # YouTube Shorts can expose different playable formats to each
+            # YouTube player client. Try several independent clients and finish
+            # with the broadest selector; keep a progressive A/V format preferred
+            # so Android can decode the downloaded file without an ffmpeg merge.
+            if is_youtube_url:
+                attempts = [
+                    ({}, ydl_options["format"]),
+                    ({"youtube": {"player_client": ["web_safari"]}}, "best[ext=mp4]/best"),
+                    ({"youtube": {"player_client": ["ios"]}}, "best[ext=mp4]/best"),
+                    ({"youtube": {"player_client": ["android"]}}, "best"),
+                    ({"youtube": {"player_client": ["mweb"]}}, "best"),
+                    ({"youtube": {"player_client": ["tv"]}}, "best"),
+                ]
+            else:
+                attempts = [({}, ydl_options["format"])]
             info = None
             last_ytdlp_error = None
+            ytdlp_attempt_diagnostics = []
             for extractor_args, format_selector in attempts:
                 attempt_options = dict(ydl_options)
                 attempt_options["format"] = format_selector
                 if extractor_args:
                     attempt_options["extractor_args"] = extractor_args
+                client_names = (
+                    extractor_args.get("youtube", {}).get("player_client", [])
+                    if extractor_args else ["default"]
+                )
                 try:
                     with yt_dlp.YoutubeDL(attempt_options) as ydl:
                         info = ydl.extract_info(url, download=bool(download_dir))
+                    ytdlp_attempt_diagnostics.append({
+                        "player_client": ",".join(client_names),
+                        "format_selector": format_selector,
+                        "result": "success" if info else "empty",
+                    })
                     if info:
                         break
                 except Exception as attempt_error:
                     last_ytdlp_error = attempt_error
                     error_text = str(attempt_error).lower()
+                    ytdlp_attempt_diagnostics.append({
+                        "player_client": ",".join(client_names),
+                        "format_selector": format_selector,
+                        "error": str(attempt_error)[:180],
+                    })
                     # Only retry format/client negotiation failures. Do not
                     # repeat downloads for unrelated network or access errors.
                     if ("requested format is not available" not in error_text
                             and "no video formats found" not in error_text
-                            and "format is not available" not in error_text):
+                            and "format is not available" not in error_text
+                            and "no formats found" not in error_text):
                         raise
+            if is_youtube_url:
+                diagnostics["yt_dlp_player_client_attempts"] = ytdlp_attempt_diagnostics
             if not info and last_ytdlp_error:
                 raise last_ytdlp_error
             if info:
