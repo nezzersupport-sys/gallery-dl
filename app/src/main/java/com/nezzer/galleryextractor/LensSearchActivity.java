@@ -823,8 +823,6 @@ public class LensSearchActivity extends Activity {
             pendingLensResultPages.remove(job);
             job.resultQueued = false;
         }
-        if (job.windowStatus != null)
-            job.windowStatus.setText("Lens " + (job.index + 1) + " — انتهى جمع النتائج");
         // Keep this completed result WebView attached so the user can inspect it.
         // It no longer counts against active concurrency; the oldest completed
         // window is evicted only when a ninth result page needs a display slot.
