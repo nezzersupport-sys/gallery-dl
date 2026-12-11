@@ -116,7 +116,6 @@ public class LensSearchActivity extends Activity {
         String responseHtml;
         byte[] uploadImageBytes;
         LinearLayout windowCard;
-        TextView windowStatus;
         int pollCount = 0;
         int stableBottomPolls = 0;
         int lastHeight = -1;
@@ -724,17 +723,10 @@ public class LensSearchActivity extends Activity {
         card.setBackground(bg);
         LinearLayout.LayoutParams cardParams = new LinearLayout.LayoutParams(0, -2, 1f);
         cardParams.setMargins(dp(2), dp(3), dp(2), dp(3));
-        TextView label = new TextView(this);
-        label.setText("المتصفح " + ((job.index % BROWSER_COUNT) + 1)
-                + " — الصورة 1 — Lens " + (job.index + 1));
-        label.setTextSize(12);
-        label.setTypeface(null, Typeface.BOLD);
-        label.setTextColor(0xFF263247);
-        card.addView(label, new LinearLayout.LayoutParams(-1, -2));
         web.setVisibility(View.VISIBLE);
         web.setAlpha(1f);
-        // Compact tiles let more independent Lens pages fit in the visible monitor.
-        card.addView(web, new LinearLayout.LayoutParams(-1, dp(125)));
+        // The browser window uses the space previously occupied by its status label.
+        card.addView(web, new LinearLayout.LayoutParams(-1, dp(150)));
         // Keep all twenty real result pages attached; evict only if the limit is exceeded.
         while (retainedLensWindows.size() >= MAX_RETAINED_LENS_WINDOWS) {
             LensJob evict = null;
@@ -750,7 +742,6 @@ public class LensSearchActivity extends Activity {
         currentLensWindowRow.addView(card, cardParams);
         retainedLensWindows.add(job);
         job.windowCard = card;
-        job.windowStatus = label;
         lensWindowCount++;
         updateLensWindowStatus();
     }
@@ -907,9 +898,6 @@ public class LensSearchActivity extends Activity {
             job.webView = web;
             cookies.setAcceptThirdPartyCookies(web, true);
             attachVisibleLensWindow(job, web);
-            if (job.windowStatus != null)
-                job.windowStatus.setText("المتصفح " + (browserIndex + 1)
-                        + " — الصورة 1 — تجهيز");
             ready.run();
         } catch (Exception e) {
             finishLensJob(job, "تعذر تجهيز نافذة المتصفح: " + safeMessage(e));
