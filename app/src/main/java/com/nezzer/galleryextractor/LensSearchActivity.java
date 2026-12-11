@@ -1138,9 +1138,10 @@ public class LensSearchActivity extends Activity {
         if (mainView.getParent() instanceof android.view.ViewGroup) {
             ((android.view.ViewGroup) mainView.getParent()).removeView(mainView);
         }
-        // Keep only the app title at the top; let the Lens windows take
-        // the space previously occupied by explanatory text and counters.
-        resultsRoot.addView(mainView,new LinearLayout.LayoutParams(-1,dp(38)));
+        // Keep only the app title at the top; give it enough vertical room
+        // and a small top inset so the full title remains visible.
+        mainView.setPadding(dp(12), dp(8), dp(12), 0);
+        resultsRoot.addView(mainView,new LinearLayout.LayoutParams(-1,dp(48)));
         resultsRoot.addView(lensWindowsPanel,new LinearLayout.LayoutParams(-1,0,1.35f));
         resultsRoot.addView(galleryPanel,new LinearLayout.LayoutParams(-1,0,1.65f));
         resultsRoot.addView(productPanel,new LinearLayout.LayoutParams(-1,0,1));
