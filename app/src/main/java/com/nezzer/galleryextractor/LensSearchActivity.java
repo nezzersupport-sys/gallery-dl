@@ -1140,7 +1140,7 @@ public class LensSearchActivity extends Activity {
         }
         // Keep only the app title at the top; give it enough vertical room
         // and a small top inset so the full title remains visible.
-        mainView.setPadding(dp(12), 0, dp(12), 0);
+        mainView.setPadding(dp(12), dp(4), dp(12), 0);
         resultsRoot.addView(mainView,new LinearLayout.LayoutParams(-1,dp(48)));
         resultsRoot.addView(lensWindowsPanel,new LinearLayout.LayoutParams(-1,0,1.35f));
         resultsRoot.addView(galleryPanel,new LinearLayout.LayoutParams(-1,0,1.65f));
