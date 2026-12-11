@@ -1784,11 +1784,20 @@ def extract(url, download_dir=None):
             if is_youtube_url:
                 attempts = [
                     ({}, ydl_options["format"]),
+                    # Try current non-PO-token clients before legacy clients.
+                    # yt-dlp's maintained defaults currently center on TV Samsung
+                    # and VisionOS; older "tv" can return only a reload error.
+                    ({"youtube": {"player_client": ["tv_samsung"]}}, "best[ext=mp4]/best"),
+                    ({"youtube": {"player_client": ["visionos"]}}, "best[ext=mp4]/best"),
+                    ({"youtube": {"player_client": ["tv_simply"]}}, "best[ext=mp4]/best"),
+                    ({"youtube": {"player_client": ["android_vr"]}}, "best[ext=mp4]/best"),
+                    # Embedded is a limited fallback: it only exposes videos
+                    # that YouTube permits to be embedded.
+                    ({"youtube": {"player_client": ["web_embedded"]}}, "best[ext=mp4]/best"),
                     ({"youtube": {"player_client": ["web_safari"]}}, "best[ext=mp4]/best"),
                     ({"youtube": {"player_client": ["ios"]}}, "best[ext=mp4]/best"),
                     ({"youtube": {"player_client": ["android"]}}, "best"),
                     ({"youtube": {"player_client": ["mweb"]}}, "best"),
-                    ({"youtube": {"player_client": ["tv"]}}, "best"),
                 ]
             else:
                 attempts = [({}, ydl_options["format"])]
@@ -1848,6 +1857,10 @@ def extract(url, download_dir=None):
                             or "no formats found" in error_text):
                         raise
             if is_youtube_url:
+                try:
+                    diagnostics["yt_dlp_version"] = getattr(yt_dlp.version, "__version__", "unknown")
+                except Exception:
+                    diagnostics["yt_dlp_version"] = "unknown"
                 diagnostics["yt_dlp_player_client_attempts"] = ytdlp_attempt_diagnostics
             if not info and last_ytdlp_error:
                 raise last_ytdlp_error
