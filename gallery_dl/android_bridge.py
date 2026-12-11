@@ -2037,15 +2037,46 @@ def extract(url, download_dir=None):
                         "User-Agent": "Mozilla/5.0 (Linux; Android 15) AppleWebKit/537.36 Chrome/131.0.0.0 Mobile Safari/537.36",
                     }
                     last_hls_error = None
+                    hls_total_retries = 0
+
+                    def _pinterest_hls_fetch_bytes(resource_url, timeout=30, retries=4):
+                        # Pinterest CDN may close a long response mid-transfer.
+                        # Stream in bounded chunks and retry the whole resource;
+                        # never leave a partially downloaded segment in the output.
+                        last_error = None
+                        for fetch_attempt in range(retries):
+                            response = None
+                            try:
+                                response = requests.get(
+                                    resource_url, headers=hls_headers, timeout=timeout,
+                                    stream=True
+                                )
+                                response.raise_for_status()
+                                chunks = bytearray()
+                                for chunk in response.iter_content(chunk_size=256 * 1024):
+                                    if chunk:
+                                        chunks.extend(chunk)
+                                if not chunks:
+                                    raise RuntimeError("Pinterest HLS resource was empty")
+                                return bytes(chunks), (response.url or resource_url), fetch_attempt
+                            except Exception as fetch_error:
+                                last_error = fetch_error
+                                if fetch_attempt + 1 < retries:
+                                    import time
+                                    time.sleep(0.4 * (fetch_attempt + 1))
+                            finally:
+                                if response is not None:
+                                    response.close()
+                        raise last_error or RuntimeError("Pinterest HLS resource download failed")
+
                     for hls_index, hls_url in enumerate(hls_candidates):
                         hls_path = ""
                         try:
-                            playlist_response = requests.get(
-                                hls_url, headers=hls_headers, timeout=25
+                            playlist_data, playlist_url, retries_used = _pinterest_hls_fetch_bytes(
+                                hls_url, timeout=35
                             )
-                            playlist_response.raise_for_status()
-                            playlist_text = playlist_response.text
-                            playlist_url = playlist_response.url or hls_url
+                            hls_total_retries += retries_used
+                            playlist_text = playlist_data.decode("utf-8", errors="replace")
 
                             # Resolve master playlists to their highest-bandwidth variant.
                             if "#EXT-X-STREAM-INF" in playlist_text:
@@ -2064,16 +2095,14 @@ def extract(url, download_dir=None):
                                                 int(bandwidth_match.group(1)) if bandwidth_match else 0,
                                                 urljoin(playlist_url, next_uri)
                                             ))
-                                playlist_response.close()
                                 if not variants:
                                     raise RuntimeError("HLS master playlist contains no variants")
                                 hls_url = max(variants, key=lambda item: item[0])[1]
-                                playlist_response = requests.get(
-                                    hls_url, headers=hls_headers, timeout=25
+                                playlist_data, playlist_url, retries_used = _pinterest_hls_fetch_bytes(
+                                    hls_url, timeout=35
                                 )
-                                playlist_response.raise_for_status()
-                                playlist_text = playlist_response.text
-                                playlist_url = playlist_response.url or hls_url
+                                hls_total_retries += retries_used
+                                playlist_text = playlist_data.decode("utf-8", errors="replace")
 
                             if "#EXTM3U" not in playlist_text:
                                 raise RuntimeError("Pinterest returned an invalid HLS playlist")
@@ -2088,7 +2117,6 @@ def extract(url, download_dir=None):
                             ]
                             map_match = re.search(r'#EXT-X-MAP:.*?URI="([^"]+)"', playlist_text)
                             init_url = urljoin(playlist_url, map_match.group(1)) if map_match else ""
-                            playlist_response.close()
                             if not segment_urls:
                                 raise RuntimeError("HLS playlist contains no media segments")
                             if len(segment_urls) > 1000:
@@ -2101,41 +2129,29 @@ def extract(url, download_dir=None):
                             total_bytes = 0
                             with open(hls_path, "wb") as output_file:
                                 if init_url:
-                                    init_response = requests.get(
-                                        init_url, headers=hls_headers, timeout=30
+                                    init_data, _, retries_used = _pinterest_hls_fetch_bytes(
+                                        init_url, timeout=40
                                     )
-                                    init_response.raise_for_status()
-                                    output_file.write(init_response.content)
-                                    total_bytes += len(init_response.content)
-                                    init_response.close()
-                                # Fetch HLS segments concurrently, then write them
-                                # in playlist order so the resulting video stays valid.
-                                from concurrent.futures import ThreadPoolExecutor
-                                def _download_hls_segment(segment_item):
-                                    segment_index, segment_url = segment_item
-                                    segment_response = requests.get(
-                                        segment_url, headers=hls_headers, timeout=20
-                                    )
-                                    segment_response.raise_for_status()
-                                    segment_data = segment_response.content
-                                    segment_response.close()
-                                    if not segment_data:
-                                        raise RuntimeError(
-                                            "HLS segment {} was empty".format(segment_index)
-                                        )
-                                    return segment_index, segment_data
+                                    hls_total_retries += retries_used
+                                    output_file.write(init_data)
+                                    total_bytes += len(init_data)
 
-                                with ThreadPoolExecutor(max_workers=6) as segment_pool:
-                                    for segment_index, segment_data in segment_pool.map(
-                                        _download_hls_segment, enumerate(segment_urls)
-                                    ):
-                                        output_file.write(segment_data)
-                                        total_bytes += len(segment_data)
+                                # Download sequentially in playlist order. This is more
+                                # reliable on mobile networks and prevents concurrent
+                                # CDN connections from being cut off.
+                                for segment_index, segment_url in enumerate(segment_urls):
+                                    segment_data, _, retries_used = _pinterest_hls_fetch_bytes(
+                                        segment_url, timeout=40
+                                    )
+                                    hls_total_retries += retries_used
+                                    output_file.write(segment_data)
+                                    total_bytes += len(segment_data)
 
                             if total_bytes >= 1024:
                                 diagnostics["extraction_method"] = "pinterest_hls_segment_download"
                                 diagnostics["pinterest_hls_downloaded_bytes"] = total_bytes
                                 diagnostics["pinterest_hls_segment_count"] = len(segment_urls)
+                                diagnostics["pinterest_hls_retry_count"] = hls_total_retries
                                 diagnostics["pinterest_hls_file_ext"] = extension
                                 diagnostics["extracted_image_count"] = len(pinterest_images)
                                 diagnostics["image_url_valid"] = bool(pinterest_images)
