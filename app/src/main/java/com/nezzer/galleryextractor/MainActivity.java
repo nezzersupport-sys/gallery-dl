@@ -178,7 +178,7 @@ public class MainActivity extends Activity {
         page.addView(title);
 
         TextView subtitle = new TextView(this);
-        subtitle.setText("استخرج الصور من رابط صفحة أو منشور، ثم أرسل الصورة إلى Nezzer.");
+        subtitle.setText("استخرج الصور من رابط صفحة أو منشور، ثم ابحث بها مباشرة.");
         subtitle.setTextSize(14);
         subtitle.setTextColor(Color.DKGRAY);
         subtitle.setPadding(0, dp(7), 0, dp(16));
@@ -264,6 +264,7 @@ public class MainActivity extends Activity {
         currentSearchImageUrls.clear();
         currentSearchLocalImages.clear();
         searchAllButton.setVisibility(View.GONE);
+        searchAllButton.setEnabled(true);
         progress.setVisibility(View.VISIBLE);
 
         // Instagram photo posts must bypass gallery-dl/direct HTTP extraction.
@@ -389,7 +390,7 @@ public class MainActivity extends Activity {
                     lastReport = reportText;
                     copyReportButton.setText("نسخ تقرير التشخيص");
                     copyReportButton.setVisibility(View.VISIBLE);
-                    status.setText("تم العثور على " + urls.size() + " صورة. اضغط على الصورة لإرسالها إلى Nezzer، أو انسخ تقرير التشخيص.");
+                    status.setText("تم العثور على " + urls.size() + " صورة. اضغط زر البحث لإرسال الصور إلى Google Lens، أو اختر صورة لمعاينتها.");
                     showImages(urls);
                 });
             } catch (Exception e) {
