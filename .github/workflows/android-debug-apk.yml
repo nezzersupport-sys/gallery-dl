@@ -1,7 +1,7 @@
 name: Android Debug APK
 on:
   push:
-    branches: [android-app]
+    branches: [android-app, facebook-working-all-links-2026-12-11]
   workflow_dispatch:
 permissions:
   contents: read
