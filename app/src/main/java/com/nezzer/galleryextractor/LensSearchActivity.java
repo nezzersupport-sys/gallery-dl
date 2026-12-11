@@ -1040,8 +1040,7 @@ public class LensSearchActivity extends Activity {
         if (galleryStatus != null) {
             int total = displayedProductKeys.size();
             galleryCardCount = total;
-            galleryStatus.setText("Total results: " + total
-                    + " - Searches: " + lensJobs.size());
+            galleryStatus.setText("Total results: " + total);
             galleryStatus.setTextDirection(View.TEXT_DIRECTION_LTR);
             galleryStatus.setGravity(Gravity.START);
         }
