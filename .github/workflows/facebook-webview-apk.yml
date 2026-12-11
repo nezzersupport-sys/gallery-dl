@@ -3,7 +3,7 @@ name: Facebook WebView Android APK
 on:
   workflow_dispatch:
   push:
-    branches: [facebook-browser-probe]
+    branches: [facebook-browser-probe, facebook-image-payload-extraction]
     paths:
       - "app/**"
       - ".github/workflows/facebook-webview-apk.yml"
