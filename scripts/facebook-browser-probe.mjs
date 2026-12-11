@@ -28,7 +28,7 @@ for (const input of urls) {
         entry.body_length = body.length;
         entry.body_excerpt = body.slice(0, 12000);
         entry.body_has_photo = /PhotoSetAttachment|__typename.{0,20}Photo|photo_uri|image_uri/i.test(body);
-        entry.body_has_video = /video_url|videos\\/|hls|m3u8|\\.mp4/i.test(body);
+        entry.body_has_video = /video_url|videos\/|hls|m3u8|\.mp4/i.test(body);
       }
     } catch (e) { entry.body_error = String(e).slice(0, 300); }
     if (network.length < 120) network.push(entry);
