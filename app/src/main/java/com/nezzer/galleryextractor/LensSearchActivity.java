@@ -1142,7 +1142,7 @@ public class LensSearchActivity extends Activity {
         }
         // Use the same title placement as MainActivity's "Nezzer Link Images":
         // page padding 18dp/24dp, start alignment, and the same 23sp bold title.
-        mainView.setGravity(Gravity.TOP | Gravity.START);
+        ((LinearLayout) mainView).setGravity(Gravity.TOP | Gravity.START);
         mainView.setPadding(dp(18), dp(24), dp(18), 0);
         resultsRoot.addView(mainView,new LinearLayout.LayoutParams(-1,dp(56)));
         resultsRoot.addView(lensWindowsPanel,new LinearLayout.LayoutParams(-1,0,1.35f));
