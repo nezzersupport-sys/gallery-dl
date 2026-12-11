@@ -24,7 +24,9 @@ jobs:
         run: |
           npm install --no-save playwright
           npx playwright install --with-deps chromium
-      - name: Open public Facebook posts in real Chromium
+      - name: Open Pinterest URL in real Chromium
+        env:
+          TEST_URLS: https://pin.it/3sPknWjrM
         run: node scripts/facebook-browser-probe.mjs
       - name: Upload browser evidence
         if: always()
