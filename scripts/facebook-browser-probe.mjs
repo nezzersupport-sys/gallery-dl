@@ -3,7 +3,7 @@ import fs from "node:fs";
 
 const urls = (process.env.TEST_URLS || process.env.PINTEREST_TEST_URLS || process.env.FACEBOOK_TEST_URLS || [
   "https://pin.it/3sPknWjrM"
-].join("\n")).split(/\\s+/).filter(Boolean);
+].join("\n")).split(/\s+/).filter(Boolean);
 
 const browser = await chromium.launch({ headless: true, args: ["--no-sandbox"] });
 const output = { started_at: new Date().toISOString(), tests: [] };
@@ -19,7 +19,7 @@ for (const input of urls) {
   const network = [];
   page.on("response", async response => {
     const url = response.url();
-    if (!/(graphql|photo|story|permalink|ajax|api|pinterest|pinimg|\\.m3u8|\\.mp4|\\.m4s)/i.test(url)) return;
+    if (!/(graphql|photo|story|permalink|ajax|api|pinterest|pinimg|\.m3u8|\.mp4|\.m4s)/i.test(url)) return;
     const headers = await response.allHeaders().catch(() => ({}));
     const entry = { url: url.slice(0, 1800), status: response.status(), content_type: headers["content-type"] || "" };
     try {
@@ -65,7 +65,7 @@ for (const input of urls) {
         return { text: (root.innerText || "").slice(0, 1800), image_count: imgs.length, images: imgs.slice(0, 50), video_count: videos.length, videos: videos.slice(0, 30) };
       };
       const entries = performance.getEntriesByType("resource")
-        .map(x => x.name).filter(x => /(graphql|photo|story|permalink|ajax|api|pinterest|pinimg|\\.m3u8|\\.mp4|\\.m4s)/i.test(x)).slice(0, 150);
+        .map(x => x.name).filter(x => /(graphql|photo|story|permalink|ajax|api|pinterest|pinimg|\.m3u8|\.mp4|\.m4s)/i.test(x)).slice(0, 150);
       const meta = [...document.querySelectorAll('meta[property^="og:"], meta[name^="twitter:"]')].map(x => ({
         name: x.getAttribute("property") || x.getAttribute("name"),
         content: x.content || ""
