@@ -63,6 +63,9 @@ public class LensSearchActivity extends Activity {
     private WebView productWebView;
     private WebView validatorWebView;
     private LinearLayout resultsRoot, galleryPanel, productPanel, galleryGrid, currentGalleryRow;
+    private FrameLayout resultsOverlayRoot;
+    private final Handler galleryRevealHandler = new Handler(Looper.getMainLooper());
+    private Runnable galleryExpandRunnable;
     private TextView galleryStatus;
     private int galleryCardCount = 0;
     private boolean galleryDisplayed = false;
@@ -1081,22 +1084,16 @@ public class LensSearchActivity extends Activity {
         scroll.addView(galleryGrid,new ScrollView.LayoutParams(-1,-2));
         galleryPanel.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
 
-        // The results screen keeps only the app title above the Lens windows.
-        // The initial picker controls remain available on the home screen.
+        // Keep the search title and independent Lens windows in the background.
         intro.setVisibility(View.GONE);
         choose.setVisibility(View.GONE);
         progress.setVisibility(View.GONE);
         status.setVisibility(View.GONE);
-        // Match the Nezzer Link Images header: 18dp horizontal inset and
-        // 24dp top inset, with the title aligned to the top/start of the page.
         resultsRoot.setPadding(dp(8), 0, dp(8), dp(2));
 
-        // Visible monitor for the real, independent Google Lens WebViews.
         lensWindowsPanel = new LinearLayout(this);
         lensWindowsPanel.setOrientation(LinearLayout.VERTICAL);
         lensWindowsPanel.setPadding(dp(5), dp(4), dp(5), dp(4));
-        // No explanatory labels or counters here: the actual Lens windows
-        // move directly beneath the single Nezzer Image Search title.
         lensWindowsStatus = null;
         ScrollView lensWindowsScroll = new ScrollView(this);
         lensWindowsGrid = new LinearLayout(this);
@@ -1105,6 +1102,7 @@ public class LensSearchActivity extends Activity {
         lensWindowsPanel.addView(lensWindowsScroll, new LinearLayout.LayoutParams(-1, 0, 1));
         currentLensWindowRow = null;
         lensWindowCount = 0;
+
         Button newSearch=new Button(this);
         newSearch.setText("البحث عن صورة أخرى");
         newSearch.setOnClickListener(v->{
@@ -1126,6 +1124,7 @@ public class LensSearchActivity extends Activity {
             setContentView(mainView);
         });
         galleryPanel.addView(newSearch,new LinearLayout.LayoutParams(-1,-2));
+
         productPanel=new LinearLayout(this);
         productPanel.setOrientation(LinearLayout.VERTICAL);
         productPanel.setVisibility(View.GONE);
@@ -1134,21 +1133,29 @@ public class LensSearchActivity extends Activity {
         backToGallery.setText("العودة إلى صور النتائج");
         backToGallery.setOnClickListener(v->{
             if(productWebView!=null){productPanel.removeView(productWebView);productWebView.destroy();productWebView=null;}
-            productPanel.setVisibility(View.GONE);galleryPanel.setVisibility(View.VISIBLE);
+            productPanel.setVisibility(View.GONE);
+            galleryPanel.setVisibility(View.VISIBLE);
         });
         productPanel.addView(backToGallery,new LinearLayout.LayoutParams(-1,-2));
+
         if (mainView.getParent() instanceof android.view.ViewGroup) {
             ((android.view.ViewGroup) mainView.getParent()).removeView(mainView);
         }
-        // Use the same title placement as MainActivity's "Nezzer Link Images":
-        // page padding 18dp/24dp, start alignment, and the same 23sp bold title.
         ((LinearLayout) mainView).setGravity(Gravity.TOP | Gravity.START);
         mainView.setPadding(dp(18), dp(24), dp(18), 0);
         resultsRoot.addView(mainView,new LinearLayout.LayoutParams(-1,dp(56)));
-        resultsRoot.addView(lensWindowsPanel,new LinearLayout.LayoutParams(-1,0,1.35f));
-        resultsRoot.addView(galleryPanel,new LinearLayout.LayoutParams(-1,0,1.65f));
-        resultsRoot.addView(productPanel,new LinearLayout.LayoutParams(-1,0,1));
-        setContentView(resultsRoot);
+        resultsRoot.addView(lensWindowsPanel,new LinearLayout.LayoutParams(-1,0,1));
+
+        // Overlay the product gallery above the search screen. Its top edge
+        // rises smoothly from the bottom after the requested five-second pause.
+        resultsOverlayRoot = new FrameLayout(this);
+        resultsOverlayRoot.setBackgroundColor(0xFFF5F6F8);
+        resultsOverlayRoot.addView(resultsRoot, new FrameLayout.LayoutParams(-1,-1));
+        resultsOverlayRoot.addView(galleryPanel,
+                new FrameLayout.LayoutParams(-1,dp(1),Gravity.BOTTOM));
+        resultsOverlayRoot.addView(productPanel,
+                new FrameLayout.LayoutParams(-1,-1,Gravity.TOP));
+        setContentView(resultsOverlayRoot);
     }
 
         private void stopCandidateValidation() {
@@ -1239,11 +1246,45 @@ public class LensSearchActivity extends Activity {
     }
 
     private void revealProductGallery() {
-        if (galleryDisplayed || galleryPanel == null || mainView == null) return;
+        if (galleryDisplayed || galleryPanel == null || mainView == null
+                || resultsOverlayRoot == null) return;
         galleryDisplayed = true;
         mainView.setVisibility(View.GONE);
-        galleryPanel.setVisibility(View.VISIBLE);
         if (galleryStatus != null) updateGalleryStatusCounter();
+
+        resultsOverlayRoot.post(() -> {
+            if (galleryPanel == null || resultsOverlayRoot == null) return;
+            int fullHeight = resultsOverlayRoot.getHeight();
+            if (fullHeight <= 0) fullHeight = getResources().getDisplayMetrics().heightPixels;
+            int initialHeight = Math.max(dp(1), (int)(fullHeight * 0.55f));
+            initialHeight = Math.min(initialHeight, fullHeight);
+            FrameLayout.LayoutParams params =
+                    (FrameLayout.LayoutParams) galleryPanel.getLayoutParams();
+            params.height = initialHeight;
+            params.gravity = Gravity.BOTTOM;
+            galleryPanel.setLayoutParams(params);
+            galleryPanel.setVisibility(View.VISIBLE);
+
+            galleryExpandRunnable = () -> {
+                if (galleryPanel == null || resultsOverlayRoot == null
+                        || galleryPanel.getVisibility() != View.VISIBLE) return;
+                int targetHeight = resultsOverlayRoot.getHeight();
+                if (targetHeight <= 0) targetHeight = fullHeight;
+                android.animation.ValueAnimator animator =
+                        android.animation.ValueAnimator.ofInt(initialHeight, targetHeight);
+                animator.setDuration(1300L);
+                animator.setInterpolator(new android.view.animation.DecelerateInterpolator(1.6f));
+                animator.addUpdateListener(animation -> {
+                    if (galleryPanel == null) return;
+                    FrameLayout.LayoutParams animatedParams =
+                            (FrameLayout.LayoutParams) galleryPanel.getLayoutParams();
+                    animatedParams.height = (Integer) animation.getAnimatedValue();
+                    galleryPanel.setLayoutParams(animatedParams);
+                });
+                animator.start();
+            };
+            galleryRevealHandler.postDelayed(galleryExpandRunnable, 5000L);
+        });
     }
 
     // Per-image sections are intentionally disabled: results belong to the
