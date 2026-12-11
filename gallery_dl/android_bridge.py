@@ -2119,31 +2119,6 @@ def extract(url, download_dir=None):
                     diagnostics["pinterest_hls_error"] = last_hls_error or "HLS download failed"
 
             diagnostics["stdout_sample"] = [
-                                    line.strip()[:220] for line in output_lines[:5]
-                                ]
-                                return _result(
-                                    urls=pinterest_images,
-                                    video_file=hls_path,
-                                    code=code,
-                                    diagnostics=diagnostics,
-                                )
-                            raise RuntimeError("Downloaded HLS file is unexpectedly small")
-                        except Exception as hls_error:
-                            last_hls_error = "{}: {}".format(
-                                type(hls_error).__name__, str(hls_error)[:180]
-                            )
-                            if hls_path and os.path.isfile(hls_path):
-                                try:
-                                    os.remove(hls_path)
-                                except Exception:
-                                    pass
-                    diagnostics["pinterest_hls_error"] = last_hls_error or "HLS download failed"
-                except Exception as hls_setup_error:
-                    diagnostics["pinterest_hls_error"] = "{}: {}".format(
-                        type(hls_setup_error).__name__, str(hls_setup_error)[:180]
-                    )
-
-            diagnostics["stdout_sample"] = [
                 (line.strip()[:220] if not line.strip().startswith(("http://", "https://"))
                  else "{}://{}{}".format(urlsplit(line.strip()).scheme,
                                          urlsplit(line.strip()).netloc,
