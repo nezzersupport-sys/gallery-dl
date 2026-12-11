@@ -240,18 +240,71 @@ public class MainActivity extends Activity {
     }
 
     private void acceptIncomingLink() {
+        acceptIncomingLink(getIntent());
+    }
+
+    @Override protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        acceptIncomingLink(intent);
+    }
+
+    private void acceptIncomingLink(Intent intent) {
+        if (intent == null || linkInput == null) return;
         String incoming = null;
-        if (getIntent() != null) {
-            if (android.content.Intent.ACTION_SEND.equals(getIntent().getAction())) {
-                incoming = getIntent().getStringExtra(android.content.Intent.EXTRA_TEXT);
-            } else if (getIntent().getData() != null) {
-                incoming = getIntent().getData().toString();
+        String action = intent.getAction();
+
+        if (Intent.ACTION_SEND.equals(action)) {
+            incoming = intent.getStringExtra(Intent.EXTRA_TEXT);
+            if (incoming == null || incoming.trim().isEmpty()) {
+                incoming = intent.getStringExtra(Intent.EXTRA_SUBJECT);
+            }
+            if (incoming == null || incoming.trim().isEmpty()) {
+                CharSequence html = intent.getCharSequenceExtra(Intent.EXTRA_HTML_TEXT);
+                if (html != null) incoming = html.toString();
             }
         }
-        if (incoming != null && !incoming.trim().isEmpty()) {
-            linkInput.setText(incoming.trim());
+
+        if ((incoming == null || incoming.trim().isEmpty()) && intent.getClipData() != null) {
+            android.content.ClipData clip = intent.getClipData();
+            for (int i = 0; i < clip.getItemCount(); i++) {
+                CharSequence text = clip.getItemAt(i).getText();
+                if (text != null && text.toString().trim().startsWith("http")) {
+                    incoming = text.toString();
+                    break;
+                }
+                Uri uri = clip.getItemAt(i).getUri();
+                if (uri != null && ("http".equalsIgnoreCase(uri.getScheme())
+                        || "https".equalsIgnoreCase(uri.getScheme()))) {
+                    incoming = uri.toString();
+                    break;
+                }
+            }
+        }
+
+        if ((incoming == null || incoming.trim().isEmpty()) && intent.getData() != null) {
+            incoming = intent.getData().toString();
+        }
+
+        String link = extractFirstHttpUrl(incoming);
+        if (link != null) {
+            linkInput.setText(link);
+            linkInput.setSelection(linkInput.length());
             extractImages();
         }
+    }
+
+    private String extractFirstHttpUrl(String sharedText) {
+        if (sharedText == null) return null;
+        java.util.regex.Matcher matcher = java.util.regex.Pattern
+            .compile("https?://[^\\s<>\\\"']+", java.util.regex.Pattern.CASE_INSENSITIVE)
+            .matcher(sharedText.trim());
+        if (!matcher.find()) return null;
+        String url = matcher.group();
+        while (!url.isEmpty() && ".,;:!?)]}\\\"'".indexOf(url.charAt(url.length() - 1)) >= 0) {
+            url = url.substring(0, url.length() - 1);
+        }
+        return url.isEmpty() ? null : url;
     }
 
     private void extractImages() {
