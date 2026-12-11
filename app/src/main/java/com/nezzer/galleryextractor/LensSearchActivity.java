@@ -1065,6 +1065,7 @@ public class LensSearchActivity extends Activity {
         galleryPanel = new LinearLayout(this);
         galleryPanel.setOrientation(LinearLayout.VERTICAL);
         galleryPanel.setVisibility(View.GONE);
+        galleryPanel.setBackgroundColor(0xFFF5F6F8);
         galleryPanel.setPadding(dp(3), dp(12), dp(3), dp(12));
         TextView heading = new TextView(this);
         heading.setText("نتائج المنتجات");
