@@ -1,7 +1,13 @@
-name: Facebook Browser Probe
+name: AliExpress Browser
 
 on:
   workflow_dispatch:
+    inputs:
+      keyword:
+        description: "AliExpress search keyword"
+        required: false
+        default: "wireless earbuds"
+        type: string
   push:
     branches: [facebook-browser-probe]
     paths:
@@ -12,9 +18,9 @@ permissions:
   contents: read
 
 jobs:
-  chromium-probe:
+  aliexpress-browser:
     runs-on: ubuntu-latest
-    timeout-minutes: 8
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -24,15 +30,16 @@ jobs:
         run: |
           npm install --no-save playwright
           npx playwright install --with-deps chromium
-      - name: Open Pinterest URL in real Chromium
+      - name: Search AliExpress in Chromium
         env:
-          TEST_URLS: https://www.pinterest.com/pin/25543922885493081/
+          SEARCH_KEYWORD: ${{ inputs.keyword || 'wireless earbuds' }}
+          ALIEXPRESS_STORAGE_STATE_BASE64: ${{ secrets.ALIEXPRESS_STORAGE_STATE_BASE64 }}
         run: node scripts/facebook-browser-probe.mjs
-      - name: Upload browser evidence
+      - name: Upload AliExpress browser evidence
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: facebook-browser-probe
+          name: aliexpress-browser
           path: browser-probe-output/
           if-no-files-found: warn
           retention-days: 3
