@@ -1,7 +1,7 @@
 import { chromium } from "playwright";
 import fs from "node:fs";
 
-const keywords = (process.env.SEARCH_KEYWORDS || process.env.SEARCH_KEYWORD || "Compact wireless earbuds with active noise cancellation, long battery life, clear microphone, and comfortable fit for sports\nProtective iPhone 15 case with shockproof corners, raised camera protection, slim design, and MagSafe compatibility\nMechanical gaming keyboard with hot-swappable switches, RGB backlight, compact layout, and quiet typing")
+const keywords = (process.env.SEARCH_KEYWORDS || process.env.SEARCH_KEYWORD || "Wireless earbuds with active noise cancellation, long battery life, clear microphone, and comfortable fit for sports\nWireless earbuds with active noise cancellation, short battery life, clear microphone, and comfortable fit for sports\nWireless earbuds with active noise cancellation, long battery life, clear microphone, and comfortable fit for office use)
   .split(/\r?\n/).map(x => x.trim()).filter(Boolean);
 const inputUrls = (process.env.TEST_URLS || "").split(/\s+/).filter(Boolean);
 const urls = inputUrls.length ? inputUrls : keywords.map(keyword =>
