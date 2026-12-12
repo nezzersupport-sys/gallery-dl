@@ -2,7 +2,7 @@ import { chromium } from "playwright";
 import fs from "node:fs";
 
 const keywords = (process.env.SEARCH_KEYWORDS || process.env.SEARCH_KEYWORD || "Compact wireless earbuds with active noise cancellation, long battery life, clear microphone, and comfortable fit for sports\nProtective iPhone 15 case with shockproof corners, raised camera protection, slim design, and MagSafe compatibility\nMechanical gaming keyboard with hot-swappable switches, RGB backlight, compact layout, and quiet typing")
-  .split(/[\n,;]+/).map(x => x.trim()).filter(Boolean);
+  .split(/\r?\n/).map(x => x.trim()).filter(Boolean);
 const inputUrls = (process.env.TEST_URLS || "").split(/\s+/).filter(Boolean);
 const urls = inputUrls.length ? inputUrls : keywords.map(keyword =>
   "https://www.aliexpress.com/wholesale?SearchText=" + encodeURIComponent(keyword)
