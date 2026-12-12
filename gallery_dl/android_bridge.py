@@ -1361,7 +1361,67 @@ def extract(url, download_dir=None):
                                         "nopart": True,
                                     }
                                     with yt_dlp.YoutubeDL(ydl_options) as ydl:
-                                        video_info = ydl.extract_info(url, download=True)
+                                        # Keep the recovered post permalink as the primary source.
+                                        # Facebook may redirect it to a generic /watch/ page and
+                                        # strip the video identity; retry with the recovered ID
+                                        # explicitly encoded as /watch/?v=<id> instead.
+                                        import re
+                                        from urllib.parse import urlsplit, parse_qs
+                                        video_inputs = [url]
+                                        source_parts = urlsplit(url)
+                                        source_path = source_parts.path or ""
+                                        video_id_match = re.search(
+                                            r"/(?:videos?|reel)/(\d+)(?:/|$)",
+                                            source_path, re.I,
+                                        )
+                                        if not video_id_match:
+                                            source_query = parse_qs(source_parts.query)
+                                            source_video_ids = (
+                                                source_query.get("v")
+                                                or source_query.get("video_id")
+                                                or []
+                                            )
+                                            if source_video_ids and str(source_video_ids[0]).isdigit():
+                                                video_id = str(source_video_ids[0])
+                                            else:
+                                                video_id = ""
+                                        else:
+                                            video_id = video_id_match.group(1)
+                                        if video_id:
+                                            diagnostics["facebook_video_id_preserved"] = video_id
+                                            for video_host in ("www.facebook.com", "m.facebook.com"):
+                                                video_inputs.append(
+                                                    "https://{}/watch/?v={}".format(
+                                                        video_host, video_id
+                                                    )
+                                                )
+                                        # De-duplicate while preserving the exact attempt order.
+                                        video_inputs = list(dict.fromkeys(video_inputs))
+                                        diagnostics["facebook_video_input_candidates"] = video_inputs
+                                        video_info = None
+                                        video_attempt_errors = []
+                                        for video_input in video_inputs:
+                                            try:
+                                                video_info = ydl.extract_info(
+                                                    video_input, download=True
+                                                )
+                                                diagnostics["facebook_video_input_used"] = video_input
+                                                break
+                                            except Exception as video_input_error:
+                                                video_attempt_errors.append({
+                                                    "url": video_input,
+                                                    "error": "{}: {}".format(
+                                                        type(video_input_error).__name__,
+                                                        str(video_input_error)[:180],
+                                                    ),
+                                                })
+                                        diagnostics["facebook_video_input_attempt_errors"] = (
+                                            video_attempt_errors
+                                        )
+                                        if video_info is None:
+                                            raise RuntimeError(
+                                                "All Facebook video URL variants failed"
+                                            )
                                         downloaded_path = ""
                                         for requested in (video_info or {}).get("requested_downloads") or []:
                                             requested_path = requested.get("filepath") or requested.get("_filename")
