@@ -368,11 +368,7 @@ public class LensSearchActivity extends Activity {
 
         batchImages.clear();
         for (Uri uri : images) if (uri != null && !batchImages.contains(uri)) batchImages.add(uri);
-        if (batchImages.size() > 10) {
-            // Select a random sample of ten distinct images; never upload more than ten.
-            Collections.shuffle(batchImages);
-            while (batchImages.size() > 10) batchImages.remove(batchImages.size() - 1);
-        }
+        // Keep every distinct incoming image; do not truncate the batch.
         if (batchImages.isEmpty()) return;
 
         batchImageIndex = 0;
