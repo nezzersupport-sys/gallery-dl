@@ -1725,10 +1725,7 @@ public class MainActivity extends Activity {
         ArrayList<File> localFiles = new ArrayList<>(currentSearchLocalImages);
         if (urls.isEmpty() && localFiles.isEmpty()) return;
 
-        // Randomize extracted candidates before applying the ten-image upload cap.
-        // This prevents Google Lens from always receiving only the first images.
-        Collections.shuffle(urls);
-        Collections.shuffle(localFiles);
+        // Preserve extraction order and send every available image; do not impose a batch cap.
 
         searchAllButton.setEnabled(false);
         status.setText("جارٍ تجهيز الصور للبحث...");
@@ -1738,12 +1735,10 @@ public class MainActivity extends Activity {
             if (!shareDir.exists() && !shareDir.mkdirs()) {
                 throw new IllegalStateException("تعذر إنشاء مجلد الصور المؤقت.");
             }
-            int limit = 10;
             int index = 0;
             try {
                 for (String address : urls) {
                     requireCurrentSearch(generation);
-                    if (index >= limit) break;
                     HttpURLConnection connection = null;
                     try {
                         connection = (HttpURLConnection) new URL(address).openConnection();
@@ -1783,7 +1778,6 @@ public class MainActivity extends Activity {
                 }
                 for (File source : localFiles) {
                     requireCurrentSearch(generation);
-                    if (index >= limit) break;
                     if (source == null || !source.isFile()) continue;
                     File target = new File(shareDir,
                         "lens-batch-" + generation + "-" + index + ".jpg");
