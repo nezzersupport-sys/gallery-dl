@@ -3,7 +3,7 @@ import fs from "node:fs";
 
 const keyword = process.env.SEARCH_KEYWORD || "wireless earbuds";
 const tests = [
-  { kind: "homepage", url: "https://best.aliexpress.com/" },
+  { kind: "best-seller", url: "https://www.aliexpress.com/w/wholesale-best-seller.html" },
   { kind: "search", url: "https://www.aliexpress.com/w/wholesale-wireless-earbuds.html?SearchText=" + encodeURIComponent(keyword) }
 ];
 
@@ -13,9 +13,11 @@ fs.mkdirSync("browser-probe-output", { recursive: true });
 
 for (const target of tests) {
   const contextOptions = {
-    viewport: { width: 1365, height: 900 },
-    deviceScaleFactor: 1,
-    userAgent: "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+    viewport: { width: 390, height: 844 },
+    deviceScaleFactor: 2,
+    isMobile: true,
+    hasTouch: true,
+    userAgent: "Mozilla/5.0 (Linux; Android 15; SM-G9910) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36",
     locale: "en-US",
     timezoneId: "America/Los_Angeles",
     javaScriptEnabled: true
