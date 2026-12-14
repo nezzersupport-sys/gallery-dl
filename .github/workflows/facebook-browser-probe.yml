@@ -1,13 +1,7 @@
-name: AliExpress Browser
+name: AliExpress Browser Probe
 
 on:
   workflow_dispatch:
-    inputs:
-      keyword:
-        description: "One AliExpress keyword (leave empty to test the default three)"
-        required: false
-        default: ""
-        type: string
   push:
     branches: [facebook-browser-probe]
     paths:
@@ -18,7 +12,7 @@ permissions:
   contents: read
 
 jobs:
-  aliexpress-browser:
+  chromium-probe:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -30,16 +24,16 @@ jobs:
         run: |
           npm install --no-save playwright
           npx playwright install --with-deps chromium
-      - name: Search AliExpress in Chromium
+      - name: Open AliExpress homepage and keyword results in Chromium
         env:
-          SEARCH_KEYWORDS: ${{ inputs.keyword || '' }}
+          SEARCH_KEYWORD: wireless earbuds
           ALIEXPRESS_STORAGE_STATE_BASE64: ${{ secrets.ALIEXPRESS_STORAGE_STATE_BASE64 }}
         run: node scripts/facebook-browser-probe.mjs
-      - name: Upload AliExpress browser evidence
+      - name: Upload screenshots and browser evidence
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: aliexpress-browser
+          name: aliexpress-browser-probe
           path: browser-probe-output/
           if-no-files-found: warn
-          retention-days: 3
+          retention-days: 7
